@@ -144,7 +144,7 @@
       if (pass.value.length < 8) { say('err', 'Choose a password with at least 8 characters.'); return; }
       var r = await db.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: window.location.origin } });
       if (r.error) { fail(r.error); return; }
-      say('info', 'Check your email for a confirmation link. After you click it, come back here and sign in.');
+      say('info', 'Check your email for a confirmation link and click it. If the page it opens does not load, that is fine: your email is still confirmed. Come back to this page and sign in.');
     }
     async function forgot() {
       if (!email.value.trim()) { say('err', 'Type your email first, then choose "Forgot password".'); return; }
