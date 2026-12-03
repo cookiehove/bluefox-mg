@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Bluefox MG</title>
+<style>
+  :root { --navy:#12355b; --ink:#1c2733; --muted:#5b6b7c; --line:#d9e0e7; --bg:#f4f6f9; --card:#ffffff; --accent:#d9661f; --good:#1e7a46; --bad:#b3261e; --warn-bg:#fff4e5; --warn-line:#f0b46a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); font-size:16px; line-height:1.45; }
+  header { background:var(--navy); color:#fff; padding:14px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; font-weight:600; letter-spacing:.2px; }
+  header .who { font-size:14px; opacity:.9; display:flex; align-items:center; gap:12px; }
+  main { max-width:1040px; margin:0 auto; padding:20px 16px 60px; }
+  nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:18px; }
+  nav button { background:#fff; border:1px solid var(--line); color:var(--ink); padding:10px 14px; border-radius:8px; font-size:15px; cursor:pointer; }
+  nav button.on { background:var(--navy); border-color:var(--navy); color:#fff; }
+  nav button .n { display:inline-block; min-width:22px; margin-left:6px; padding:0 6px; border-radius:11px; background:var(--accent); color:#fff; font-size:13px; text-align:center; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
+  .card h2 { margin:0 0 2px; font-size:19px; }
+  .sub { color:var(--muted); font-size:14px; margin-bottom:12px; }
+  .nums { display:flex; gap:12px; flex-wrap:wrap; margin:12px 0; }
+  .num { flex:1 1 170px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fafbfc; }
+  .num .l { font-size:13px; color:var(--muted); }
+  .num .v { font-size:24px; font-weight:600; }
+  .num .s { font-size:13px; color:var(--muted); }
+  .good { color:var(--good); } .bad { color:var(--bad); }
+  .warn { background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:8px; padding:10px 12px; margin:10px 0; font-size:15px; }
+  h3 { font-size:15px; margin:14px 0 4px; }
+  ul { margin:4px 0 8px 20px; padding:0; }
+  li { margin:2px 0; }
+  details { margin:10px 0; }
+  summary { cursor:pointer; color:var(--navy); font-weight:600; font-size:15px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
+  th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:13px; color:var(--muted); font-weight:600; }
+  td.r, th.r { text-align:right; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:3px; }
+  input, select, textarea { font:inherit; padding:9px 10px; border:1px solid #b9c4cf; border-radius:8px; background:#fff; color:var(--ink); width:100%; }
+  textarea { min-height:90px; }
+  .f { flex:1 1 180px; }
+  .f.w { flex:2 1 320px; }
+  button.b { font:inherit; padding:10px 16px; border-radius:8px; border:1px solid var(--navy); background:var(--navy); color:#fff; cursor:pointer; }
+  button.b.alt { background:#fff; color:var(--navy); }
+  button.b.ok { background:var(--good); border-color:var(--good); }
+  button.b.no { background:#fff; color:var(--bad); border-color:var(--bad); }
+  button.link { background:none; border:none; color:#fff; text-decoration:underline; cursor:pointer; font:inherit; padding:0; }
+  .msg { padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:15px; }
+  .msg.err { background:#fdecea; border:1px solid #f1b0ab; color:#7a1c16; }
+  .msg.info { background:#e8f1fb; border:1px solid #b5cdea; color:#12355b; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+  .tag.won { background:#e3f4ea; color:var(--good); } .tag.lost { background:#fdecea; color:var(--bad); }
+  .tag.flag { background:var(--warn-bg); color:#8a4b00; border:1px solid var(--warn-line); }
+  .empty { color:var(--muted); padding:24px; text-align:center; }
+  .login { max-width:420px; margin:60px auto; }
+  .login .row { flex-direction:column; align-items:stretch; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function () {
+  var SUPABASE_URL = 'https://vxpuyrsbcqmkobrdbjfx.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_fVxLGXN2nZtCNwUcFfucyA_cwW2fbnY';
+  var app = document.getElementById('app');
+  if (!window.supabase) {
+    app.textContent = 'This page could not load. Check your internet connection and refresh.';
+    return;
+  }
+  var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null };
+
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    attrs = attrs || {};
+    Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), v);
+      else if (k === 'value') n.value = v;
+      else if (k === 'checked') n.checked = v;
+      else n.setAttribute(k, v);
+    });
+    (kids || []).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return n;
+  }
+  function money(v) { if (v === null || v === undefined || v === '') return '—'; return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }); }
+  function rate(v) { if (v === null || v === undefined || !isFinite(v)) return '—'; return '$' + Number(v).toFixed(3).replace(/0$/, '') + ' / sq ft'; }
+  function num(v) { if (v === null || v === undefined || v === '') return '—'; return Number(v).toLocaleString('en-US'); }
+  function toNum(s) { if (s === null || s === undefined) return null; var t = String(s).replace(/[$,\s]/g, ''); if (t === '') return null; var x = Number(t); return isFinite(x) ? x : null; }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function msgBox() { return el('div', { id: 'msgbox', class: 'msg ' + (S.msg ? S.msg.kind : 'info'), style: S.msg ? null : 'display:none', text: S.msg ? S.msg.text : '' }); }
+  function say(kind, text) {
+    S.msg = text ? { kind: kind, text: text } : null;
+    var box = document.getElementById('msgbox');
+    if (!box) { render(); return; }
+    box.className = 'msg ' + (S.msg ? S.msg.kind : 'info');
+    box.textContent = S.msg ? S.msg.text : '';
+    box.style.display = S.msg ? '' : 'none';
+    if (S.msg) box.scrollIntoView({ block: 'nearest' });
+  }
+  function fail(error) { say('err', 'That did not work: ' + (error && error.message ? error.message : 'unknown error')); }
+  function scoreFor(id) { for (var i = 0; i < S.score.length; i++) if (S.score[i].contractor_id === id) return S.score[i]; return null; }
+  function cname(b) { return b.contractors && b.contractors.name ? b.contractors.name : 'Unknown contractor'; }
+  function list(title, items) {
+    if (!items || !items.length) return null;
+    return el('div', {}, [el('h3', { text: title }), el('ul', {}, items.map(function (t) { return el('li', { text: typeof t === 'string' ? t : JSON.stringify(t) }); }))]);
+  }
+
+  async function loadAll() {
+    var r = await Promise.all([
+      db.from('bids').select('*, contractors(name)').order('created_at', { ascending: false }),
+      db.from('contractor_scorecard').select('*').order('name'),
+      db.from('pricing_rules').select('*, contractors(name)').eq('active', true).order('created_at', { ascending: false }),
+      db.from('contractors').select('id, name').order('name')
+    ]);
+    for (var i = 0; i < r.length; i++) if (r[i].error) { fail(r[i].error); return; }
+    S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data;
+    render();
+  }
+
+  async function checkAllowed() {
+    var r = await db.from('allowed_users').select('email');
+    S.allowed = !r.error && r.data && r.data.length > 0;
+    if (S.allowed) await loadAll(); else render();
+  }
+
+  function viewLogin() {
+    var email = el('input', { type: 'email', id: 'em', autocomplete: 'username', placeholder: 'you@bluefoxcleaningsolutions.com' });
+    var pass = el('input', { type: 'password', id: 'pw', autocomplete: 'current-password' });
+    async function signIn() {
+      var r = await db.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
+      if (r.error) say('err', 'Sign-in failed. Check the email and password. If this is your first time, choose "First time here".');
+    }
+    async function signUp() {
+      if (pass.value.length < 8) { say('err', 'Choose a password with at least 8 characters.'); return; }
+      var r = await db.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: window.location.origin } });
+      if (r.error) { fail(r.error); return; }
+      say('info', 'Check your email for a confirmation link. After you click it, come back here and sign in.');
+    }
+    async function forgot() {
+      if (!email.value.trim()) { say('err', 'Type your email first, then choose "Forgot password".'); return; }
+      var r = await db.auth.resetPasswordForEmail(email.value.trim(), { redirectTo: window.location.origin });
+      if (r.error) { fail(r.error); return; }
+      say('info', 'If that email has an account, a reset link is on its way.');
+    }
+    return el('div', { class: 'login card' }, [
+      el('h2', { text: 'Sign in to Bluefox MG' }),
+      el('div', { class: 'sub', text: 'Bids, results and pricing rules. Approved staff only.' }),
+      msgBox(),
+      el('div', { class: 'row' }, [
+        el('div', {}, [el('label', { for: 'em', text: 'Email' }), email]),
+        el('div', {}, [el('label', { for: 'pw', text: 'Password' }), pass]),
+        el('button', { class: 'b', text: 'Sign in', onclick: signIn }),
+        el('button', { class: 'b alt', text: 'First time here: create my password', onclick: signUp }),
+        el('button', { class: 'b alt', text: 'Forgot password', onclick: forgot })
+      ])
+    ]);
+  }
+
+  function viewRecover() {
+    var pass = el('input', { type: 'password', autocomplete: 'new-password' });
+    async function save() {
+      if (pass.value.length < 8) { say('err', 'Choose a password with at least 8 characters.'); return; }
+      var r = await db.auth.updateUser({ password: pass.value });
+      if (r.error) { fail(r.error); return; }
+      S.recovering = false; S.msg = { kind: 'info', text: 'Password updated.' }; render();
+    }
+    return el('div', { class: 'login card' }, [
+      el('h2', { text: 'Choose a new password' }),
+      msgBox(),
+      el('div', { class: 'row' }, [el('div', {}, [el('label', { text: 'New password' }), pass]), el('button', { class: 'b', text: 'Save password', onclick: save })])
+    ]);
+  }
+
+  function bidNumbers(b) {
+    var price = b.status === 'draft' ? b.recommended_bid : (b.submitted_bid !== null ? b.submitted_bid : b.recommended_bid);
+    var cost = b.est_cost;
+    var profit = (price !== null && cost !== null) ? price - cost : b.est_profit;
+    var pct = (profit !== null && price) ? Math.round(100 * profit / price) : null;
+    var perSq = (price !== null && b.total_sqft) ? price / b.total_sqft : null;
+    return { price: price, cost: cost, profit: profit, pct: pct, perSq: perSq };
+  }
+
+  function approveCard(b) {
+    var n = bidNumbers(b);
+    var d = b.details || {};
+    var sc = scoreFor(b.contractor_id);
+    var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: n.price !== null ? String(n.price) : '' });
+    var noteIn = el('input', { type: 'text', value: b.notes || '', placeholder: 'Optional' });
+    async function approve() {
+      var p = toNum(priceIn.value);
+      if (p === null || p <= 0) { say('err', 'Enter the final bid price before approving.'); return; }
+      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: p, submitted_on: today(), approved_by: S.session.user.email, approved_at: new Date().toISOString(), notes: noteIn.value || null }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      S.msg = { kind: 'info', text: 'Approved: ' + b.project_name + ' at ' + money(p) + '.' }; await loadAll();
+    }
+    async function skip() {
+      if (!window.confirm('Mark "' + b.project_name + '" as not bidding?')) return;
+      var r = await db.from('bids').update({ status: 'withdrawn', notes: noteIn.value || null }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      await loadAll();
+    }
+    var facts = [b.building_type, b.total_sqft ? num(b.total_sqft) + ' sq ft' : null, b.job_address, (b.drive_time_hours !== null && b.drive_time_hours !== undefined) ? b.drive_time_hours + ' hr drive' : null].filter(Boolean).join(' · ');
+    var thin = n.pct !== null && n.pct < 20;
+    return el('div', { class: 'card' }, [
+      el('h2', { text: b.project_name }),
+      el('div', { class: 'sub', text: cname(b) + (facts ? ' · ' + facts : '') }),
+      el('div', { class: 'nums' }, [
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Recommended bid' }), el('div', { class: 'v', text: money(n.price) }), el('div', { class: 's', text: rate(n.perSq) })]),
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Estimated profit' }), el('div', { class: 'v ' + (thin ? 'bad' : 'good'), text: money(n.profit) }), el('div', { class: 's', text: n.pct !== null ? n.pct + '% of the bid' + (thin ? ' (under the 20% floor)' : '') : 'No cost estimate saved' })]),
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Estimated cost' }), el('div', { class: 'v', text: money(n.cost) }), el('div', { class: 's', text: (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '') })])
+      ]),
+      sc && sc.price_drop_flag ? el('div', { class: 'warn', text: 'Lost ' + sc.losses_in_a_row + ' bids in a row with ' + sc.name + '. Suggested: lower the rate by $' + Number(sc.recommended_drop_per_sqft).toFixed(2) + ' per sq ft, as long as profit stays at 20% or more.' }) : null,
+      sc && !sc.price_drop_flag && sc.bids_sent > 0 ? el('div', { class: 'sub', text: 'History with ' + sc.name + ': ' + sc.wins + ' won, ' + sc.losses + ' lost of ' + sc.bids_sent + ' sent.' }) : null,
+      list('Check these', d.flags),
+      list('Questions for the contractor', d.questions),
+      list('Not included', d.not_included),
+      d.negotiating_room ? el('div', {}, [el('h3', { text: 'Negotiating room' }), el('div', { text: String(d.negotiating_room) })]) : null,
+      Array.isArray(d.price_build) && d.price_build.length ? el('details', {}, [el('summary', { text: 'Price build' }), el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Item' }), el('th', { text: 'Math' }), el('th', { class: 'r', text: 'Amount' })])]), el('tbody', {}, d.price_build.map(function (p) { return el('tr', {}, [el('td', { text: String(p.item || '') }), el('td', { text: String(p.math || '') }), el('td', { class: 'r', text: money(p.amount) })]); }))])]) : null,
+      Array.isArray(d.takeoff) && d.takeoff.length ? el('details', {}, [el('summary', { text: 'Takeoff from the drawings' }), el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Fact' }), el('th', { text: 'Value' }), el('th', { text: 'Page' }), el('th', { text: 'Exact?' })])]), el('tbody', {}, d.takeoff.map(function (t) { return el('tr', {}, [el('td', { text: String(t.fact || '') }), el('td', { text: String(t.value || '') }), el('td', { text: String(t.page || '') }), el('td', { text: t.exact === false ? 'Estimated' : 'Exact' })]); }))])]) : null,
+      b.plans_note ? el('div', { class: 'sub', text: 'Plans: ' + b.plans_note }) : null,
+      el('div', { class: 'row' }, [
+        el('div', { class: 'f' }, [el('label', { text: 'Final bid price' }), priceIn]),
+        el('div', { class: 'f w' }, [el('label', { text: 'Note' }), noteIn]),
+        el('button', { class: 'b ok', text: 'Approve', onclick: approve }),
+        el('button', { class: 'b no', text: 'Not bidding', onclick: skip })
+      ])
+    ]);
+  }
+
+  function sentCard(b) {
+    var n = bidNumbers(b);
+    var open = S.lostOpen === b.id;
+    var reason = el('select', {}, ['Price too high', 'Went with their usual cleaner', 'Scope or schedule did not fit', 'Never heard back', 'Other'].map(function (t) { return el('option', { value: t, text: t }); }));
+    var win = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'If you know it' });
+    var more = el('input', { type: 'text', placeholder: 'Optional' });
+    async function won() {
+      var r = await db.from('bids').update({ status: 'won', decided_on: today() }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      S.msg = { kind: 'info', text: 'Marked as won: ' + b.project_name + '.' }; await loadAll();
+    }
+    async function lost() {
+      var r = await db.from('bids').update({ status: 'lost', decided_on: today(), loss_reason: reason.value + (more.value ? ': ' + more.value : ''), winning_price: toNum(win.value) }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      S.lostOpen = null; S.msg = { kind: 'info', text: 'Marked as lost: ' + b.project_name + '.' }; await loadAll();
+    }
+    return el('div', { class: 'card' }, [
+      el('h2', { text: b.project_name }),
+      el('div', { class: 'sub', text: cname(b) + ' · sent ' + (b.submitted_on || '') + ' · ' + money(n.price) + ' (' + rate(n.perSq) + ')' + (b.approved_by ? ' · approved by ' + b.approved_by : '') }),
+      open ? el('div', { class: 'row' }, [
+        el('div', { class: 'f' }, [el('label', { text: 'Why was it lost?' }), reason]),
+        el('div', { class: 'f' }, [el('label', { text: 'Winning price' }), win]),
+        el('div', { class: 'f w' }, [el('label', { text: 'Details' }), more]),
+        el('button', { class: 'b no', text: 'Save as lost', onclick: lost }),
+        el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.lostOpen = null; render(); } })
+      ]) : el('div', { class: 'row' }, [
+        el('button', { class: 'b ok', text: 'Won', onclick: won }),
+        el('button', { class: 'b no', text: 'Lost', onclick: function () { S.lostOpen = b.id; render(); } })
+      ])
+    ]);
+  }
+
+  function viewResults() {
+    var rows = S.bids.filter(function (b) { return b.status === 'won' || b.status === 'lost' || b.status === 'withdrawn'; });
+    if (!rows.length) return el('div', { class: 'card empty', text: 'No results yet. They appear here once a sent bid is marked won or lost.' });
+    return el('div', { class: 'card' }, [el('table', {}, [
+      el('thead', {}, [el('tr', {}, ['Date', 'Project', 'Contractor', 'Sq ft', 'Price', 'Per sq ft', 'Result', 'Reason'].map(function (h, i) { return el('th', { class: i >= 3 && i <= 5 ? 'r' : null, text: h }); }))]),
+      el('tbody', {}, rows.map(function (b) {
+        var n = bidNumbers(b);
+        return el('tr', {}, [el('td', { text: b.decided_on || b.submitted_on || '' }), el('td', { text: b.project_name }), el('td', { text: cname(b) }), el('td', { class: 'r', text: num(b.total_sqft) }), el('td', { class: 'r', text: money(n.price) }), el('td', { class: 'r', text: rate(n.perSq) }),
+          el('td', {}, [el('span', { class: 'tag ' + (b.status === 'won' ? 'won' : b.status === 'lost' ? 'lost' : ''), text: b.status === 'withdrawn' ? 'Not bid' : b.status === 'won' ? 'Won' : 'Lost' })]),
+          el('td', { text: (b.loss_reason || '') + (b.winning_price ? ' (won at ' + money(b.winning_price) + ')' : '') })]);
+      }))
+    ])]);
+  }
+
+  function viewContractors() {
+    var name = el('input', { type: 'text', placeholder: 'Contractor name' });
+    async function add() {
+      if (!name.value.trim()) { say('err', 'Type the contractor name.'); return; }
+      var r = await db.from('contractors').insert({ name: name.value.trim() });
+      if (r.error) { fail(r.error); return; }
+      S.msg = { kind: 'info', text: 'Added ' + name.value.trim() + '.' }; await loadAll();
+    }
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        S.score.length ? el('table', {}, [
+          el('thead', {}, [el('tr', {}, ['Contractor', 'Sent', 'Won', 'Lost', 'Win rate', 'Lost in a row', 'Avg per sq ft', 'Flag'].map(function (h, i) { return el('th', { class: i >= 1 && i <= 6 ? 'r' : null, text: h }); }))]),
+          el('tbody', {}, S.score.map(function (c) {
+            return el('tr', {}, [el('td', { text: c.name }), el('td', { class: 'r', text: String(c.bids_sent) }), el('td', { class: 'r', text: String(c.wins) }), el('td', { class: 'r', text: String(c.losses) }), el('td', { class: 'r', text: c.win_rate_pct === null ? '—' : c.win_rate_pct + '%' }), el('td', { class: 'r', text: String(c.losses_in_a_row) }), el('td', { class: 'r', text: c.avg_price_per_sqft === null ? '—' : '$' + c.avg_price_per_sqft }),
+              el('td', {}, [c.price_drop_flag ? el('span', { class: 'tag flag', text: 'Drop $' + Number(c.recommended_drop_per_sqft).toFixed(2) }) : null])]);
+          }))
+        ]) : el('div', { class: 'empty', text: 'No contractors yet.' })
+      ]),
+      el('div', { class: 'card' }, [el('h3', { text: 'Add a contractor' }), el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'Name' }), name]), el('button', { class: 'b', text: 'Add', onclick: add })])])
+    ]);
+  }
+
+  function contractorSelect(includeAll) {
+    var s = el('select', {}, [el('option', { value: '', text: includeAll ? 'Everyone' : 'Choose a contractor' })].concat(S.contractors.map(function (c) { return el('option', { value: c.id, text: c.name }); })));
+    return s;
+  }
+
+  function viewRules() {
+    var topic = el('input', { type: 'text', placeholder: 'For example: excessive glass' });
+    var rule = el('textarea', { placeholder: 'The rule in plain words' });
+    var who = contractorSelect(true);
+    var amount = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'Optional' });
+    var unit = el('input', { type: 'text', placeholder: 'per sq ft, per window, flat' });
+    async function add() {
+      if (!topic.value.trim() || !rule.value.trim()) { say('err', 'Fill in the topic and the rule.'); return; }
+      var r = await db.from('pricing_rules').insert({ topic: topic.value.trim(), rule: rule.value.trim(), contractor_id: who.value || null, amount: toNum(amount.value), unit: unit.value.trim() || null, created_by: S.session.user.email });
+      if (r.error) { fail(r.error); return; }
+      S.msg = { kind: 'info', text: 'Rule saved. Claude reads it on the next bid.' }; await loadAll();
+    }
+    async function retire(id) {
+      if (!window.confirm('Stop using this rule?')) return;
+      var r = await db.from('pricing_rules').update({ active: false }).eq('id', id);
+      if (r.error) { fail(r.error); return; }
+      await loadAll();
+    }
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        S.rules.length ? el('table', {}, [
+          el('thead', {}, [el('tr', {}, ['Topic', 'Rule', 'Applies to', 'Amount', ''].map(function (h) { return el('th', { text: h }); }))]),
+          el('tbody', {}, S.rules.map(function (r) {
+            return el('tr', {}, [el('td', { text: r.topic }), el('td', { text: r.rule }), el('td', { text: r.contractors && r.contractors.name ? r.contractors.name : (r.niche || 'Everyone') }), el('td', { text: r.amount !== null ? r.amount + (r.unit ? ' ' + r.unit : '') : '' }), el('td', {}, [el('button', { class: 'b alt', text: 'Stop using', onclick: function () { retire(r.id); } })])]);
+          }))
+        ]) : el('div', { class: 'empty', text: 'No rules saved yet. Add decisions you want Claude to follow on every bid.' })
+      ]),
+      el('div', { class: 'card' }, [el('h3', { text: 'Add a rule' }),
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Topic' }), topic]), el('div', { class: 'f' }, [el('label', { text: 'Applies to' }), who]), el('div', { class: 'f' }, [el('label', { text: 'Amount' }), amount]), el('div', { class: 'f' }, [el('label', { text: 'Unit' }), unit])]),
+        el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'Rule' }), rule]), el('button', { class: 'b', text: 'Save rule', onclick: add })])
+      ])
+    ]);
+  }
+
+  function viewAdd() {
+    var who = contractorSelect(false);
+    var newWho = el('input', { type: 'text', placeholder: 'Or type a new contractor' });
+    var project = el('input', { type: 'text' });
+    var address = el('input', { type: 'text' });
+    var btype = el('select', {}, [['office', 'Office'], ['medical', 'Medical'], ['other', 'Other']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var stype = el('select', {}, [['post_construction', 'Post-construction clean'], ['pressure_washing', 'Pressure washing'], ['both', 'Both']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var sqft = el('input', { type: 'text', inputmode: 'decimal' });
+    var price = el('input', { type: 'text', inputmode: 'decimal' });
+    var cost = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'Optional' });
+    var notes = el('input', { type: 'text', placeholder: 'Optional' });
+    var paste = el('textarea', { placeholder: 'Paste the "Copy to MG" block from Claude here' });
+
+    async function contractorId(nameTyped, idPicked) {
+      if (idPicked) return idPicked;
+      var nm = (nameTyped || '').trim();
+      if (!nm) return null;
+      for (var i = 0; i < S.contractors.length; i++) if (S.contractors[i].name.toLowerCase() === nm.toLowerCase()) return S.contractors[i].id;
+      var r = await db.from('contractors').insert({ name: nm }).select('id').single();
+      if (r.error) { fail(r.error); return undefined; }
+      return r.data.id;
+    }
+    async function saveManual() {
+      if (!project.value.trim()) { say('err', 'Type the project name.'); return; }
+      var cid = await contractorId(newWho.value, who.value);
+      if (cid === undefined) return;
+      if (!cid) { say('err', 'Choose a contractor or type a new one.'); return; }
+      var p = toNum(price.value), c = toNum(cost.value);
+      var r = await db.from('bids').insert({ contractor_id: cid, project_name: project.value.trim(), job_address: address.value.trim() || null, building_type: btype.value, service_type: stype.value, total_sqft: toNum(sqft.value), recommended_bid: p, est_cost: c, est_profit: (p !== null && c !== null) ? p - c : null, notes: notes.value || null, created_by: S.session.user.email });
+      if (r.error) { fail(r.error); return; }
+      S.tab = 'approve'; S.msg = { kind: 'info', text: 'Saved. It is waiting for approval.' }; await loadAll();
+    }
+    async function savePaste() {
+      var j;
+      try { j = JSON.parse(paste.value); } catch (e) { say('err', 'That block could not be read. Copy the whole block from Claude, from the first { to the last }.'); return; }
+      if (!j || !j.project_name || !j.contractor) { say('err', 'The block is missing the project name or the contractor.'); return; }
+      var cid = await contractorId(String(j.contractor), null);
+      if (!cid) return;
+      var allowed = ['project_name', 'job_address', 'building_type', 'service_type', 'total_sqft', 'kitchen_sqft', 'restroom_sqft', 'drive_time_hours', 'crew_size', 'work_days', 'est_labor_hours', 'sheet_rate', 'sheet_price', 'travel_bump_per_sqft', 'upcharges_total', 'pressure_washing_total', 'lift_addon_total', 'recommended_bid', 'est_cost', 'est_profit', 'notes', 'plans_note', 'details'];
+      var row = { contractor_id: cid, created_by: S.session.user.email };
+      allowed.forEach(function (k) { if (j[k] !== undefined) row[k] = j[k]; });
+      var r = await db.from('bids').insert(row);
+      if (r.error) { fail(r.error); return; }
+      S.tab = 'approve'; S.msg = { kind: 'info', text: 'Saved from Claude. It is waiting for approval.' }; await loadAll();
+    }
+    return el('div', {}, [
+      el('div', { class: 'card' }, [el('h3', { text: 'Paste a bid from Claude' }), el('div', { class: 'sub', text: 'When Claude finishes a bid it gives a "Copy to MG" block. Paste it here to add the bid with all its details.' }), paste, el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save bid', onclick: savePaste })])]),
+      el('div', { class: 'card' }, [el('h3', { text: 'Or type one in' }),
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Contractor' }), who]), el('div', { class: 'f' }, [el('label', { text: 'New contractor' }), newWho]), el('div', { class: 'f w' }, [el('label', { text: 'Project name' }), project])]),
+        el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'Job address' }), address]), el('div', { class: 'f' }, [el('label', { text: 'Building type' }), btype]), el('div', { class: 'f' }, [el('label', { text: 'Service' }), stype])]),
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Square feet' }), sqft]), el('div', { class: 'f' }, [el('label', { text: 'Bid price' }), price]), el('div', { class: 'f' }, [el('label', { text: 'Estimated cost' }), cost]), el('div', { class: 'f w' }, [el('label', { text: 'Note' }), notes])]),
+        el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save bid', onclick: saveManual })])
+      ])
+    ]);
+  }
+
+  function viewMain() {
+    var waiting = S.bids.filter(function (b) { return b.status === 'draft'; });
+    var sent = S.bids.filter(function (b) { return b.status === 'submitted'; });
+    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Sent', sent.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
+    var body;
+    if (S.tab === 'approve') body = waiting.length ? el('div', {}, waiting.map(approveCard)) : el('div', { class: 'card empty', text: 'Nothing is waiting for approval.' });
+    else if (S.tab === 'sent') body = sent.length ? el('div', {}, sent.map(sentCard)) : el('div', { class: 'card empty', text: 'No bids are out waiting for an answer.' });
+    else if (S.tab === 'results') body = viewResults();
+    else if (S.tab === 'contractors') body = viewContractors();
+    else if (S.tab === 'rules') body = viewRules();
+    else body = viewAdd();
+    return el('main', {}, [
+      el('nav', {}, tabs.map(function (t) { return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; render(); } }, [t[1], t[2] ? el('span', { class: 'n', text: String(t[2]) }) : null]); })),
+      msgBox(),
+      body
+    ]);
+  }
+
+  function render() {
+    app.textContent = '';
+    var signedIn = !!S.session;
+    app.appendChild(el('header', {}, [
+      el('h1', { text: 'Bluefox MG' }),
+      signedIn ? el('div', { class: 'who' }, [el('span', { text: S.session.user.email }), el('button', { class: 'link', text: 'Sign out', onclick: function () { db.auth.signOut(); } })]) : null
+    ]));
+    if (S.recovering) { app.appendChild(viewRecover()); return; }
+    if (!signedIn) { app.appendChild(viewLogin()); return; }
+    if (S.allowed === null) { app.appendChild(el('main', {}, [el('div', { class: 'card empty', text: 'Loading…' })])); return; }
+    if (!S.allowed) { app.appendChild(el('main', {}, [el('div', { class: 'card', text: 'This email is not approved for Bluefox MG. Ask Paul to add you.' })])); return; }
+    app.appendChild(viewMain());
+  }
+
+  db.auth.onAuthStateChange(function (event, session) {
+    var before = S.session ? S.session.user.id : null;
+    S.session = session;
+    if (event === 'PASSWORD_RECOVERY') S.recovering = true;
+    var now = session ? session.user.id : null;
+    if (now !== before) {
+      S.allowed = null; S.msg = null; render();
+      if (session) setTimeout(checkAllowed, 0);
+    } else render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>
