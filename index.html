@@ -56,6 +56,21 @@
   .empty { color:var(--muted); padding:24px; text-align:center; }
   .login { max-width:420px; margin:60px auto; }
   .login .row { flex-direction:column; align-items:stretch; }
+  .sheetbar { max-width:8.5in; margin:0 auto 14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .sheetbar .hint { color:var(--muted); font-size:14px; }
+  .sheet { background:#fff; max-width:8.5in; min-height:11in; margin:0 auto; padding:0.9in 1in 0.6in; border:1px solid var(--line); font-family:Arial, Helvetica, sans-serif; color:#000; font-size:15px; line-height:1.75; display:flex; flex-direction:column; }
+  .sheet .logo { display:block; margin:0 auto 30px; width:150px; height:auto; }
+  .sheet p { margin:0 0 14px; }
+  .sheet .fine { font-size:12px; line-height:1.4; margin:22px 0; }
+  .sheet .sig { font-weight:700; font-style:italic; font-size:14px; line-height:1.4; }
+  .sheet .foot { margin-top:auto; padding-top:40px; text-align:center; }
+  @page { size:letter; margin:0.9in 1in 0.6in; }
+  @media print {
+    header, nav, .sheetbar, #msgbox { display:none !important; }
+    body { background:#fff; }
+    main { max-width:none; padding:0; }
+    .sheet { border:none; max-width:none; margin:0; padding:0; min-height:9.3in; }
+  }
 </style>
 </head>
 <body>
@@ -71,7 +86,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null };
+  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null, sheet: null };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -181,6 +196,55 @@
     ]);
   }
 
+  var STANDARD_SCOPE = [
+    'Cleaning restrooms: wiping down/detailing mirrors, walls, baseboards, ventilation grilles, toilets, urinals, and floor mopping',
+    'Cleaning offices: vacuum carpet, wiping down all glass, wiping down all doors, counters, walls, cabinets, and shelves.',
+    'Cleaning common area and lobby: wiping down walls/floors, counters, shelves, cabinets, drawers, pipes, light fixtures',
+    'Cleaning kitchen/break rooms: polishing all the equipment, sweeping and mopping the floor. Clean and wipe down inside and outside all drawers and cabinets. Wipe down doors, counters, sinks, faucets, backsplashes, appliances, sticker/glue removal',
+    'Cleaning halls: vacuum all carpet, wiping down the walls and baseboards, wipe down all light fixtures',
+    'Cleaning all storage and mechanical rooms',
+    'Interior and exterior windows'
+  ];
+  var STANDARD_NOTES = [
+    'We provide pressure washing and floor care services, high ceiling dusting as add-ons, available for additional cost.',
+    'Please note that window washing for buildings higher than two stories will be an additional cost.'
+  ];
+  function money2(v) { if (v === null || v === undefined || v === '') return ''; return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function sheetDate(b) {
+    var iso = b.submitted_on || today();
+    var p = String(iso).split('-');
+    return p.length === 3 ? p[1] + '/' + p[2] + '/' + p[0].slice(2) : iso;
+  }
+  function strings(v) { return Array.isArray(v) ? v.filter(function (t) { return typeof t === 'string' && t.trim(); }) : []; }
+  function openSheet(b, price) { S.sheet = { id: b.id, price: price }; S.msg = null; document.title = b.project_name; render(); window.scrollTo(0, 0); }
+  function closeSheet() { S.sheet = null; document.title = 'Bluefox MG'; render(); }
+  function viewSheet(b, price) {
+    var d = b.details || {};
+    var lines = strings(d.scope_lines); if (!lines.length) lines = STANDARD_SCOPE;
+    var notes = strings(d.sheet_notes); if (!notes.length) notes = STANDARD_NOTES;
+    var title = (typeof d.work_title === 'string' && d.work_title.trim()) ? d.work_title.trim() : 'FINAL CLEAN';
+    return el('main', {}, [
+      el('div', { class: 'sheetbar' }, [
+        el('button', { class: 'b alt', text: 'Back', onclick: closeSheet }),
+        el('button', { class: 'b', text: 'Print or save as PDF', onclick: function () { window.print(); } }),
+        el('span', { class: 'hint', text: 'In the print window, choose "Save as PDF" to get the file for the contractor.' })
+      ]),
+      el('div', { class: 'sheet' }, [
+        el('img', { class: 'logo', src: 'logo.png', alt: 'Bluefox Cleaning Solutions' }),
+        el('p', {}, ['DATE: ', el('b', { text: sheetDate(b) })]),
+        el('p', {}, ['PROJECT NAME: ', el('b', { text: b.project_name })]),
+        el('p', {}, ['BID TOTAL: ', el('b', { text: money2(price) })]),
+        el('div', {}, [el('div', {}, [el('b', { text: 'WORK INCLUDES: ' + title })])].concat(lines.map(function (t) { return el('div', { text: '\u25CF ' + t }); }))),
+        el('div', { class: 'fine' }, notes.map(function (t) { return el('div', { text: t }); })),
+        el('div', { class: 'sig' }, [
+          el('div', { text: 'Karolina Solovyova' }),
+          el('div', {}, [el('a', { href: 'mailto:karolina@bluefoxcleaningsolutions.com', text: 'karolina@bluefoxcleaningsolutions.com' }), ' or 941-786-2032'])
+        ]),
+        el('div', { class: 'foot', text: '1410 Avery Ct Weddington, NC 28104' })
+      ])
+    ]);
+  }
+
   function bidNumbers(b) {
     var price = b.status === 'draft' ? b.recommended_bid : (b.submitted_bid !== null ? b.submitted_bid : b.recommended_bid);
     var cost = b.est_cost;
@@ -232,6 +296,7 @@
         el('div', { class: 'f' }, [el('label', { text: 'Final bid price' }), priceIn]),
         el('div', { class: 'f w' }, [el('label', { text: 'Note' }), noteIn]),
         el('button', { class: 'b ok', text: 'Approve', onclick: approve }),
+        el('button', { class: 'b alt', text: 'Preview bid sheet', onclick: function () { var p = toNum(priceIn.value); if (p === null || p <= 0) { say('err', 'Enter the final bid price first.'); return; } openSheet(b, p); } }),
         el('button', { class: 'b no', text: 'Not bidding', onclick: skip })
       ])
     ]);
@@ -263,6 +328,7 @@
         el('button', { class: 'b no', text: 'Save as lost', onclick: lost }),
         el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.lostOpen = null; render(); } })
       ]) : el('div', { class: 'row' }, [
+        el('button', { class: 'b', text: 'Bid sheet', onclick: function () { openSheet(b, n.price); } }),
         el('button', { class: 'b ok', text: 'Won', onclick: won }),
         el('button', { class: 'b no', text: 'Lost', onclick: function () { S.lostOpen = b.id; render(); } })
       ])
@@ -401,6 +467,12 @@
   }
 
   function viewMain() {
+    if (S.sheet) {
+      var sb = null;
+      for (var i = 0; i < S.bids.length; i++) if (S.bids[i].id === S.sheet.id) sb = S.bids[i];
+      if (sb) return viewSheet(sb, S.sheet.price);
+      S.sheet = null;
+    }
     var waiting = S.bids.filter(function (b) { return b.status === 'draft'; });
     var sent = S.bids.filter(function (b) { return b.status === 'submitted'; });
     var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Sent', sent.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
