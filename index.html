@@ -56,6 +56,25 @@
   .empty { color:var(--muted); padding:24px; text-align:center; }
   .login { max-width:420px; margin:60px auto; }
   .login .row { flex-direction:column; align-items:stretch; }
+  .pill { display:inline-block; padding:3px 11px; border-radius:12px; font-size:13px; font-weight:600; margin:0 0 6px; }
+  .pill.ok { background:#e3f4ea; color:var(--good); }
+  .pill.wait { background:var(--warn-bg); color:#8a4b00; border:1px solid var(--warn-line); }
+  .pill.stop { background:#fdecea; color:var(--bad); }
+  .chk { border:1px solid var(--line); border-radius:8px; padding:9px 12px; margin:6px 0; background:#fff; }
+  .chk.stop { border-color:var(--warn-line); background:var(--warn-bg); }
+  .chk summary { color:var(--ink); font-weight:600; }
+  .chk .more { margin-top:6px; font-size:14px; color:#33414f; font-weight:400; }
+  .chk.plain { font-weight:600; }
+  .fold { border-top:1px solid var(--line); padding:9px 0; margin:0; }
+  .fold summary { font-weight:600; }
+  .cnt { color:var(--muted); font-weight:400; }
+  .thread { border-top:1px solid var(--line); margin-top:4px; padding-top:2px; }
+  .bubble { border-radius:10px; padding:8px 12px; margin:6px 0; max-width:85%; white-space:pre-wrap; font-size:15px; }
+  .bubble.me { background:#eef2f6; margin-left:auto; }
+  .bubble.ai { background:#e8f1fb; }
+  .who2 { font-size:12px; color:var(--muted); margin-bottom:2px; }
+  .msgin { min-height:64px; margin-top:6px; }
+  button.linkbtn { background:none; border:none; color:var(--navy); text-decoration:underline; cursor:pointer; font:inherit; padding:4px 0; }
   .sheetbar { max-width:8.5in; margin:0 auto 14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .sheetbar .hint { color:var(--muted); font-size:14px; }
   .sheet { background:#fff; max-width:8.5in; min-height:11in; margin:0 auto; padding:0.9in 1in 0.6in; border:1px solid var(--line); font-family:Arial, Helvetica, sans-serif; color:#000; font-size:15px; line-height:1.75; display:flex; flex-direction:column; }
@@ -86,7 +105,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null, sheet: null };
+  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null, sheet: null, messages: [], open: {} };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -135,10 +154,11 @@
       db.from('bids').select('*, contractors(name)').order('created_at', { ascending: false }),
       db.from('contractor_scorecard').select('*').order('name'),
       db.from('pricing_rules').select('*, contractors(name)').eq('active', true).order('created_at', { ascending: false }),
-      db.from('contractors').select('id, name').order('name')
+      db.from('contractors').select('id, name').order('name'),
+      db.from('bid_messages').select('*').order('created_at')
     ]);
     for (var i = 0; i < r.length; i++) if (r[i].error) { fail(r[i].error); return; }
-    S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data;
+    S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data; S.messages = r[4].data;
     render();
   }
 
@@ -254,51 +274,116 @@
     return { price: price, cost: cost, profit: profit, pct: pct, perSq: perSq };
   }
 
+  function flagParts(f) {
+    if (f && typeof f === 'object') {
+      var sh = String(f.short || f.detail || '');
+      return { short: sh, detail: f.detail && String(f.detail) !== sh ? String(f.detail) : '', stop: f.level === 'stop' };
+    }
+    var t = String(f), colon = t.indexOf(': '), dot = t.indexOf('. ');
+    var k = (colon > 0 && colon < 60) ? colon : ((dot > 0 && dot < 90) ? dot : -1);
+    if (k > 0) return { short: t.slice(0, k), detail: t, stop: false };
+    return { short: t.length > 90 ? t.slice(0, 87) + '…' : t, detail: t.length > 90 ? t : '', stop: false };
+  }
+  function fold(title, count, kids) {
+    kids = (kids || []).filter(Boolean);
+    if (!kids.length) return null;
+    return el('details', { class: 'fold' }, [el('summary', {}, [title, count ? el('span', { class: 'cnt', text: ' (' + count + ')' }) : null])].concat(kids));
+  }
+  function bullets(items) { return el('ul', {}, items.map(function (t) { return el('li', { text: typeof t === 'string' ? t : JSON.stringify(t) }); })); }
+  function when(ts) { var d = new Date(ts); return isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  function awayText(h) {
+    if (h === null || h === undefined || h === '') return null;
+    h = Number(h); if (!isFinite(h)) return null;
+    return h < 1 ? Math.round(h * 60) + ' min away' : (Math.round(h * 10) / 10) + ' hr away';
+  }
+  function cap(t) { t = String(t || ''); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; }
+
+  function thread(b) {
+    var msgs = S.messages.filter(function (m) { return m.bid_id === b.id; });
+    var box = el('textarea', { class: 'msgin', placeholder: 'Tell Claude what to change or fix. For example: "The area is the whole building" or "Add $300 for the glass".' });
+    async function send() {
+      var t = box.value.trim();
+      if (!t) { say('err', 'Type a message first.'); return; }
+      var r = await db.from('bid_messages').insert({ bid_id: b.id, role: 'office', author: S.session.user.email, body: t });
+      if (r.error) { fail(r.error); return; }
+      S.msg = { kind: 'info', text: 'Message saved. Claude will update this bid and answer here.' }; await loadAll();
+    }
+    var waiting = msgs.some(function (m) { return m.role === 'office' && !m.handled_at; });
+    return el('div', { class: 'thread' }, [
+      el('h3', { text: 'Message Claude about this bid' }),
+      msgs.length ? el('div', {}, msgs.map(function (m) {
+        var who = m.role === 'claude' ? 'Claude' : String(m.author || 'Office').split('@')[0];
+        return el('div', { class: 'bubble ' + (m.role === 'claude' ? 'ai' : 'me') }, [el('div', { class: 'who2', text: who + ' · ' + when(m.created_at) }), el('div', { text: m.body })]);
+      })) : null,
+      waiting ? el('div', { class: 'sub', text: 'Waiting for Claude to read the latest message.' }) : null,
+      box,
+      el('div', { class: 'row' }, [el('button', { class: 'b alt', text: 'Send to Claude', onclick: send })])
+    ]);
+  }
+
   function approveCard(b) {
     var n = bidNumbers(b);
     var d = b.details || {};
     var sc = scoreFor(b.contractor_id);
     var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: n.price !== null ? String(n.price) : '' });
-    var noteIn = el('input', { type: 'text', value: b.notes || '', placeholder: 'Optional' });
     async function approve() {
       var p = toNum(priceIn.value);
       if (p === null || p <= 0) { say('err', 'Enter the final bid price before approving.'); return; }
-      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: p, submitted_on: today(), approved_by: S.session.user.email, approved_at: new Date().toISOString(), notes: noteIn.value || null }).eq('id', b.id);
+      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: p, submitted_on: today(), approved_by: S.session.user.email, approved_at: new Date().toISOString() }).eq('id', b.id);
       if (r.error) { fail(r.error); return; }
       S.msg = { kind: 'info', text: 'Approved: ' + b.project_name + ' at ' + money(p) + '.' }; await loadAll();
     }
     async function skip() {
       if (!window.confirm('Mark "' + b.project_name + '" as not bidding?')) return;
-      var r = await db.from('bids').update({ status: 'withdrawn', notes: noteIn.value || null }).eq('id', b.id);
+      var r = await db.from('bids').update({ status: 'withdrawn' }).eq('id', b.id);
       if (r.error) { fail(r.error); return; }
       await loadAll();
     }
-    var facts = [b.building_type, b.total_sqft ? num(b.total_sqft) + ' sq ft' : null, b.job_address, (b.drive_time_hours !== null && b.drive_time_hours !== undefined) ? b.drive_time_hours + ' hr drive' : null].filter(Boolean).join(' · ');
+    var flags = (Array.isArray(d.flags) ? d.flags : []).map(flagParts);
+    flags = flags.filter(function (f) { return f.stop; }).concat(flags.filter(function (f) { return !f.stop; }));
+    var stops = flags.filter(function (f) { return f.stop; }).length;
+    var showAll = !!S.open[b.id];
+    var shown = showAll ? flags : flags.slice(0, 3);
     var thin = n.pct !== null && n.pct < 20;
+    var pill = thin ? el('span', { class: 'pill stop', text: 'Profit is under 20%' })
+      : stops ? el('span', { class: 'pill wait', text: stops + (stops === 1 ? ' thing' : ' things') + ' to settle before approving' })
+      : el('span', { class: 'pill ok', text: 'Ready to approve' });
+    var facts = [cname(b), cap(b.building_type), b.total_sqft ? num(b.total_sqft) + ' sq ft' : null, awayText(b.drive_time_hours), d.due ? 'Due ' + String(d.due) : null].filter(Boolean).join(' · ');
+    var crew = (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '');
+    var priceTable = Array.isArray(d.price_build) && d.price_build.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Item' }), el('th', { text: 'Math' }), el('th', { class: 'r', text: 'Amount' })])]), el('tbody', {}, d.price_build.map(function (p) { return el('tr', {}, [el('td', { text: String(p.item || '') }), el('td', { text: String(p.math || '') }), el('td', { class: 'r', text: money(p.amount) })]); }))]) : null;
+    var takeTable = Array.isArray(d.takeoff) && d.takeoff.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Fact' }), el('th', { text: 'Value' }), el('th', { text: 'Page' }), el('th', { text: 'Exact?' })])]), el('tbody', {}, d.takeoff.map(function (t) { return el('tr', {}, [el('td', { text: String(t.fact || '') }), el('td', { text: String(t.value || '') }), el('td', { text: String(t.page || '') }), el('td', { text: t.exact === false ? 'Estimated' : 'Exact' })]); }))]) : null;
     return el('div', { class: 'card' }, [
+      pill,
       el('h2', { text: b.project_name }),
-      el('div', { class: 'sub', text: cname(b) + (facts ? ' · ' + facts : '') }),
+      el('div', { class: 'sub', text: facts }),
       el('div', { class: 'nums' }, [
-        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Recommended bid' }), el('div', { class: 'v', text: money(n.price) }), el('div', { class: 's', text: rate(n.perSq) })]),
-        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Estimated profit' }), el('div', { class: 'v ' + (thin ? 'bad' : 'good'), text: money(n.profit) }), el('div', { class: 's', text: n.pct !== null ? n.pct + '% of the bid' + (thin ? ' (under the 20% floor)' : '') : 'No cost estimate saved' })]),
-        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Estimated cost' }), el('div', { class: 'v', text: money(n.cost) }), el('div', { class: 's', text: (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '') })])
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Bid' }), el('div', { class: 'v', text: money(n.price) }), el('div', { class: 's', text: rate(n.perSq) })]),
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Profit' }), el('div', { class: 'v ' + (thin ? 'bad' : 'good'), text: n.pct !== null ? money(n.profit) + ' (' + n.pct + '%)' : money(n.profit) }), el('div', { class: 's', text: n.cost !== null && n.cost !== undefined ? 'Cost ' + money(n.cost) + (crew ? ' · ' + crew : '') : 'No cost estimate saved' })])
       ]),
       sc && sc.price_drop_flag ? el('div', { class: 'warn', text: 'Lost ' + sc.losses_in_a_row + ' bids in a row with ' + sc.name + '. Suggested: lower the rate by $' + Number(sc.recommended_drop_per_sqft).toFixed(2) + ' per sq ft, as long as profit stays at 20% or more.' }) : null,
-      sc && !sc.price_drop_flag && sc.bids_sent > 0 ? el('div', { class: 'sub', text: 'History with ' + sc.name + ': ' + sc.wins + ' won, ' + sc.losses + ' lost of ' + sc.bids_sent + ' sent.' }) : null,
-      list('Check these', d.flags),
-      list('Questions for the contractor', d.questions),
-      list('Not included', d.not_included),
-      d.negotiating_room ? el('div', {}, [el('h3', { text: 'Negotiating room' }), el('div', { text: String(d.negotiating_room) })]) : null,
-      Array.isArray(d.price_build) && d.price_build.length ? el('details', {}, [el('summary', { text: 'Price build' }), el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Item' }), el('th', { text: 'Math' }), el('th', { class: 'r', text: 'Amount' })])]), el('tbody', {}, d.price_build.map(function (p) { return el('tr', {}, [el('td', { text: String(p.item || '') }), el('td', { text: String(p.math || '') }), el('td', { class: 'r', text: money(p.amount) })]); }))])]) : null,
-      Array.isArray(d.takeoff) && d.takeoff.length ? el('details', {}, [el('summary', { text: 'Takeoff from the drawings' }), el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Fact' }), el('th', { text: 'Value' }), el('th', { text: 'Page' }), el('th', { text: 'Exact?' })])]), el('tbody', {}, d.takeoff.map(function (t) { return el('tr', {}, [el('td', { text: String(t.fact || '') }), el('td', { text: String(t.value || '') }), el('td', { text: String(t.page || '') }), el('td', { text: t.exact === false ? 'Estimated' : 'Exact' })]); }))])]) : null,
-      b.plans_note ? el('div', { class: 'sub', text: 'Plans: ' + b.plans_note }) : null,
+      flags.length ? el('div', {}, [
+        el('h3', { text: 'Check before approving' })
+      ].concat(shown.map(function (f) {
+        if (!f.detail) return el('div', { class: 'chk plain' + (f.stop ? ' stop' : ''), text: f.short });
+        return el('details', { class: 'chk' + (f.stop ? ' stop' : '') }, [el('summary', { text: f.short }), el('div', { class: 'more', text: f.detail })]);
+      })).concat([
+        flags.length > 3 ? el('button', { class: 'linkbtn', text: showAll ? 'Show fewer' : 'Show all ' + flags.length, onclick: function () { S.open[b.id] = !showAll; render(); } }) : null
+      ])) : null,
       el('div', { class: 'row' }, [
         el('div', { class: 'f' }, [el('label', { text: 'Final bid price' }), priceIn]),
-        el('div', { class: 'f w' }, [el('label', { text: 'Note' }), noteIn]),
         el('button', { class: 'b ok', text: 'Approve', onclick: approve }),
         el('button', { class: 'b alt', text: 'Preview bid sheet', onclick: function () { var p = toNum(priceIn.value); if (p === null || p <= 0) { say('err', 'Enter the final bid price first.'); return; } openSheet(b, p); } }),
         el('button', { class: 'b no', text: 'Not bidding', onclick: skip })
-      ])
+      ]),
+      el('div', { style: 'margin-top:14px' }, [
+        fold('Questions for the contractor', strings(d.questions).length, strings(d.questions).length ? [bullets(strings(d.questions))] : []),
+        fold('Not included', strings(d.not_included).length, strings(d.not_included).length ? [bullets(strings(d.not_included))] : []),
+        fold('How the price was built', 0, [priceTable, d.negotiating_room ? el('div', { class: 'sub', style: 'margin-top:8px', text: 'Negotiating room: ' + String(d.negotiating_room) }) : null]),
+        fold('What the drawings show', 0, [takeTable, b.plans_note ? el('div', { class: 'sub', style: 'margin-top:8px', text: 'Plans read: ' + b.plans_note }) : null]),
+        fold('Notes', 0, [b.notes ? el('div', { text: b.notes }) : null]),
+        sc && !sc.price_drop_flag && sc.bids_sent > 0 ? el('div', { class: 'sub', style: 'padding-top:8px', text: 'History with ' + sc.name + ': ' + sc.wins + ' won, ' + sc.losses + ' lost of ' + sc.bids_sent + ' sent.' }) : null
+      ]),
+      thread(b)
     ]);
   }
 
@@ -331,7 +416,8 @@
         el('button', { class: 'b', text: 'Bid sheet', onclick: function () { openSheet(b, n.price); } }),
         el('button', { class: 'b ok', text: 'Won', onclick: won }),
         el('button', { class: 'b no', text: 'Lost', onclick: function () { S.lostOpen = b.id; render(); } })
-      ])
+      ]),
+      thread(b)
     ]);
   }
 
