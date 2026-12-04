@@ -74,6 +74,18 @@
   .bubble.ai { background:#e8f1fb; }
   .who2 { font-size:12px; color:var(--muted); margin-bottom:2px; }
   .msgin { min-height:64px; margin-top:6px; }
+  .pager { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 12px; }
+  .pager .where { font-weight:600; color:var(--muted); font-size:15px; }
+  .pager button[disabled] { opacity:.35; cursor:default; }
+  .facts { width:auto; min-width:60%; margin:6px 0 4px; font-size:16px; }
+  .facts td { border:none; padding:5px 18px 5px 0; }
+  .facts td.k { color:var(--muted); font-size:14px; white-space:nowrap; }
+  .facts td.big { font-size:26px; font-weight:600; }
+  .tick { display:flex; align-items:flex-start; gap:10px; font-size:16px; color:var(--ink); margin:10px 0 0; cursor:pointer; }
+  .tick input { width:20px; height:20px; margin-top:2px; flex:none; }
+  .sheet.mini { min-height:0; padding:26px 30px; font-size:14px; line-height:1.6; margin:10px 0 0; max-width:none; }
+  .sheet.mini .logo { width:110px; margin-bottom:16px; }
+  .sheet.mini .foot { padding-top:18px; }
   button.linkbtn { background:none; border:none; color:var(--navy); text-decoration:underline; cursor:pointer; font:inherit; padding:4px 0; }
   .sheetbar { max-width:8.5in; margin:0 auto 14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .sheetbar .hint { color:var(--muted); font-size:14px; }
@@ -105,7 +117,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null, sheet: null, messages: [], open: {} };
+  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null, sheet: null, messages: [], open: {}, cur: {}, at: {}, price: {}, confirm: null };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -239,17 +251,21 @@
   function openSheet(b, price) { S.sheet = { id: b.id, price: price }; S.msg = null; document.title = b.project_name; render(); window.scrollTo(0, 0); }
   function closeSheet() { S.sheet = null; document.title = 'Bluefox MG'; render(); }
   function viewSheet(b, price) {
-    var d = b.details || {};
-    var lines = strings(d.scope_lines); if (!lines.length) lines = STANDARD_SCOPE;
-    var notes = strings(d.sheet_notes); if (!notes.length) notes = STANDARD_NOTES;
-    var title = (typeof d.work_title === 'string' && d.work_title.trim()) ? d.work_title.trim() : 'FINAL CLEAN';
     return el('main', {}, [
       el('div', { class: 'sheetbar' }, [
         el('button', { class: 'b alt', text: 'Back', onclick: closeSheet }),
         el('button', { class: 'b', text: 'Print or save as PDF', onclick: function () { window.print(); } }),
         el('span', { class: 'hint', text: 'In the print window, choose "Save as PDF" to get the file for the contractor.' })
       ]),
-      el('div', { class: 'sheet' }, [
+      sheetBody(b, price, false)
+    ]);
+  }
+  function sheetBody(b, price, mini) {
+    var d = b.details || {};
+    var lines = strings(d.scope_lines); if (!lines.length) lines = STANDARD_SCOPE;
+    var notes = strings(d.sheet_notes); if (!notes.length) notes = STANDARD_NOTES;
+    var title = (typeof d.work_title === 'string' && d.work_title.trim()) ? d.work_title.trim() : 'FINAL CLEAN';
+    return el('div', { class: 'sheet' + (mini ? ' mini' : '') }, [
         el('img', { class: 'logo', src: 'logo.png', alt: 'Bluefox Cleaning Solutions' }),
         el('p', {}, ['DATE: ', el('b', { text: sheetDate(b) })]),
         el('p', {}, ['PROJECT NAME: ', el('b', { text: b.project_name })]),
@@ -261,7 +277,6 @@
           el('div', {}, [el('a', { href: 'mailto:karolina@bluefoxcleaningsolutions.com', text: 'karolina@bluefoxcleaningsolutions.com' }), ' or 941-786-2032'])
         ]),
         el('div', { class: 'foot', text: '1410 Avery Ct Weddington, NC 28104' })
-      ])
     ]);
   }
 
@@ -325,13 +340,13 @@
     var n = bidNumbers(b);
     var d = b.details || {};
     var sc = scoreFor(b.contractor_id);
-    var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: n.price !== null ? String(n.price) : '' });
-    async function approve() {
+    if (S.confirm && S.confirm.id === b.id) return confirmCard(b);
+    var typed = S.price[b.id];
+    var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: typed !== undefined ? typed : (n.price !== null && n.price !== undefined ? String(n.price) : ''), oninput: function () { S.price[b.id] = priceIn.value; } });
+    function approve() {
       var p = toNum(priceIn.value);
       if (p === null || p <= 0) { say('err', 'Enter the final bid price before approving.'); return; }
-      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: p, submitted_on: today(), approved_by: S.session.user.email, approved_at: new Date().toISOString() }).eq('id', b.id);
-      if (r.error) { fail(r.error); return; }
-      S.msg = { kind: 'info', text: 'Approved: ' + b.project_name + ' at ' + money(p) + '.' }; await loadAll();
+      S.confirm = { id: b.id, price: p, step: 1, ticked: false }; S.msg = null; render(); window.scrollTo(0, 0);
     }
     async function skip() {
       if (!window.confirm('Mark "' + b.project_name + '" as not bidding?')) return;
@@ -387,6 +402,63 @@
     ]);
   }
 
+  function confirmCard(b) {
+    var c = S.confirm, d = b.details || {};
+    var cost = b.est_cost;
+    var profit = (cost !== null && cost !== undefined) ? c.price - cost : null;
+    var pct = profit !== null ? Math.round(100 * profit / c.price) : null;
+    var settle = (Array.isArray(d.flags) ? d.flags : []).map(flagParts).filter(function (f) { return f.stop; }).map(function (f) { return f.short; });
+    if (pct !== null && pct < 20) settle.push('Profit at this price is ' + pct + '%, under the 20% floor');
+    function back() { if (c.step === 2) { c.step = 1; } else { S.confirm = null; } S.msg = null; render(); window.scrollTo(0, 0); }
+    function next() {
+      if (settle.length && !c.ticked) { say('err', 'Tick the box to confirm those items are settled, or go back.'); return; }
+      c.step = 2; S.msg = null; render(); window.scrollTo(0, 0);
+    }
+    async function finish() {
+      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: c.price, submitted_on: today(), approved_by: S.session.user.email, approved_at: new Date().toISOString() }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      S.confirm = null; delete S.price[b.id];
+      S.msg = { kind: 'info', text: 'Approved: ' + b.project_name + ' at ' + money2(c.price) + '. It is now under Approved. It has not been sent in PlanHub yet.' }; await loadAll();
+    }
+    function fact(k, v, big) { return v ? el('tr', {}, [el('td', { class: 'k', text: k }), el('td', { class: big ? 'big' : null, text: v })]) : null; }
+    if (c.step === 1) {
+      var tick = el('input', { type: 'checkbox', checked: !!c.ticked, onchange: function () { c.ticked = tick.checked; } });
+      var rec = b.recommended_bid;
+      return el('div', { class: 'card' }, [
+        el('span', { class: 'pill wait', text: 'Check 1 of 2' }),
+        el('h2', { text: 'Is this the right price?' }),
+        el('table', { class: 'facts' }, [el('tbody', {}, [
+          fact('Project', b.project_name),
+          fact('Contractor', cname(b)),
+          fact('Bid price', money2(c.price), true),
+          fact('Per sq ft', b.total_sqft ? rate(c.price / b.total_sqft) + ' on ' + num(b.total_sqft) + ' sq ft' : null),
+          fact('Profit', profit !== null ? money(profit) + ' (' + pct + '%)' : 'Not calculated. No cost estimate saved'),
+          fact('Claude recommended', rec !== null && rec !== undefined && Number(rec) !== c.price ? money2(rec) : null),
+          fact('Due', d.due ? String(d.due) : null)
+        ])]),
+        settle.length ? el('div', { class: 'warn' }, [
+          el('b', { text: 'Marked to settle before approving:' }),
+          bullets(settle),
+          el('label', { class: 'tick' }, [tick, el('span', { text: 'These are settled and the price accounts for them.' })])
+        ]) : null,
+        el('div', { class: 'row' }, [
+          el('button', { class: 'b ok', text: 'Price is right, continue', onclick: next }),
+          el('button', { class: 'b alt', text: 'Go back', onclick: back })
+        ])
+      ]);
+    }
+    return el('div', { class: 'card' }, [
+      el('span', { class: 'pill wait', text: 'Check 2 of 2' }),
+      el('h2', { text: 'Is this what the contractor should get?' }),
+      el('div', { class: 'sub', text: 'This is the bid sheet as ' + cname(b) + ' will see it. Read the total and the work list.' }),
+      sheetBody(b, c.price, true),
+      el('div', { class: 'row' }, [
+        el('button', { class: 'b ok', text: 'Approve this bid', onclick: finish }),
+        el('button', { class: 'b alt', text: 'Go back', onclick: back })
+      ])
+    ]);
+  }
+
   function sentCard(b) {
     var n = bidNumbers(b);
     var open = S.lostOpen === b.id;
@@ -403,9 +475,16 @@
       if (r.error) { fail(r.error); return; }
       S.lostOpen = null; S.msg = { kind: 'info', text: 'Marked as lost: ' + b.project_name + '.' }; await loadAll();
     }
+    async function markSent(on) {
+      var r = await db.from('bids').update({ planhub_sent_at: on ? new Date().toISOString() : null, planhub_sent_by: on ? S.session.user.email : null }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      S.msg = null; await loadAll();
+    }
+    var inPlanhub = !!b.planhub_sent_at;
     return el('div', { class: 'card' }, [
+      el('span', { class: 'pill ' + (inPlanhub ? 'ok' : 'wait'), text: inPlanhub ? 'Sent in PlanHub ' + when(b.planhub_sent_at) : 'Approved. Not sent in PlanHub yet' }),
       el('h2', { text: b.project_name }),
-      el('div', { class: 'sub', text: cname(b) + ' · sent ' + (b.submitted_on || '') + ' · ' + money(n.price) + ' (' + rate(n.perSq) + ')' + (b.approved_by ? ' · approved by ' + b.approved_by : '') }),
+      el('div', { class: 'sub', text: cname(b) + ' · approved ' + (b.submitted_on || '') + ' · ' + money(n.price) + ' (' + rate(n.perSq) + ')' + (b.approved_by ? ' · by ' + b.approved_by : '') }),
       open ? el('div', { class: 'row' }, [
         el('div', { class: 'f' }, [el('label', { text: 'Why was it lost?' }), reason]),
         el('div', { class: 'f' }, [el('label', { text: 'Winning price' }), win]),
@@ -414,8 +493,10 @@
         el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.lostOpen = null; render(); } })
       ]) : el('div', { class: 'row' }, [
         el('button', { class: 'b', text: 'Bid sheet', onclick: function () { openSheet(b, n.price); } }),
+        inPlanhub ? null : el('button', { class: 'b alt', text: 'Mark as sent in PlanHub', onclick: function () { markSent(true); } }),
         el('button', { class: 'b ok', text: 'Won', onclick: won }),
-        el('button', { class: 'b no', text: 'Lost', onclick: function () { S.lostOpen = b.id; render(); } })
+        el('button', { class: 'b no', text: 'Lost', onclick: function () { S.lostOpen = b.id; render(); } }),
+        inPlanhub ? el('button', { class: 'linkbtn', text: 'Not sent after all', onclick: function () { markSent(false); } }) : null
       ]),
       thread(b)
     ]);
@@ -561,16 +642,33 @@
     }
     var waiting = S.bids.filter(function (b) { return b.status === 'draft'; });
     var sent = S.bids.filter(function (b) { return b.status === 'submitted'; });
-    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Sent', sent.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
+    function paged(kind, items, card, emptyText) {
+      if (!items.length) return el('div', { class: 'card empty', text: emptyText });
+      var i = -1;
+      for (var k = 0; k < items.length; k++) if (items[k].id === S.cur[kind]) i = k;
+      if (i < 0) i = Math.min(S.at[kind] || 0, items.length - 1);
+      S.cur[kind] = items[i].id; S.at[kind] = i;
+      function go(j) { S.cur[kind] = items[j].id; S.at[kind] = j; S.msg = null; S.confirm = null; S.lostOpen = null; render(); window.scrollTo(0, 0); }
+      function bar() {
+        return el('div', { class: 'pager' }, [
+          el('button', { class: 'b alt', text: '\u2039 Back', disabled: i === 0 ? 'disabled' : null, onclick: function () { go(i - 1); } }),
+          el('span', { class: 'where', text: 'Bid ' + (i + 1) + ' of ' + items.length }),
+          el('button', { class: 'b alt', text: 'Next \u203A', disabled: i === items.length - 1 ? 'disabled' : null, onclick: function () { go(i + 1); } })
+        ]);
+      }
+      var many = items.length > 1;
+      return el('div', {}, [many ? bar() : null, card(items[i]), many ? bar() : null]);
+    }
+    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Approved', sent.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
     var body;
-    if (S.tab === 'approve') body = waiting.length ? el('div', {}, waiting.map(approveCard)) : el('div', { class: 'card empty', text: 'Nothing is waiting for approval.' });
-    else if (S.tab === 'sent') body = sent.length ? el('div', {}, sent.map(sentCard)) : el('div', { class: 'card empty', text: 'No bids are out waiting for an answer.' });
+    if (S.tab === 'approve') body = paged('approve', waiting, approveCard, 'Nothing is waiting for approval.');
+    else if (S.tab === 'sent') body = paged('sent', sent, sentCard, 'No approved bids are waiting for an answer.');
     else if (S.tab === 'results') body = viewResults();
     else if (S.tab === 'contractors') body = viewContractors();
     else if (S.tab === 'rules') body = viewRules();
     else body = viewAdd();
     return el('main', {}, [
-      el('nav', {}, tabs.map(function (t) { return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; render(); } }, [t[1], t[2] ? el('span', { class: 'n', text: String(t[2]) }) : null]); })),
+      el('nav', {}, tabs.map(function (t) { return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.confirm = null; render(); } }, [t[1], t[2] ? el('span', { class: 'n', text: String(t[2]) }) : null]); })),
       msgBox(),
       body
     ]);
