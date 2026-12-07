@@ -86,6 +86,24 @@
   .sheet.mini { min-height:0; padding:26px 30px; font-size:14px; line-height:1.6; margin:10px 0 0; max-width:none; }
   .sheet.mini .logo { width:110px; margin-bottom:16px; }
   .sheet.mini .foot { padding-top:18px; }
+  .live { font-size:12px; padding:2px 9px; border-radius:10px; background:#5b6b7c; color:#fff; }
+  .live.on { background:var(--good); }
+  #pending { position:sticky; top:8px; z-index:5; }
+  .tune { border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:12px; background:#fafbfc; }
+  .tune h3 { margin:16px 0 4px; }
+  .tune h3:first-child { margin-top:0; }
+  .step { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .step .ratev { font-weight:600; font-size:20px; min-width:170px; text-align:center; }
+  .step button.b { min-width:74px; }
+  .ao { display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .ao input[type=checkbox] { width:20px; height:20px; flex:none; }
+  .ao .nm { flex:1 1 200px; font-weight:600; }
+  .ao .nm small { display:block; font-weight:400; color:var(--muted); font-size:13px; }
+  .ao .amt { width:120px; flex:none; }
+  .aonew { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:10px; }
+  .totline { margin-top:10px; font-size:15px; }
+  .totline b { font-size:18px; }
+  @media print { #pending { display:none !important; } }
   button.linkbtn { background:none; border:none; color:var(--navy); text-decoration:underline; cursor:pointer; font:inherit; padding:4px 0; }
   .sheetbar { max-width:8.5in; margin:0 auto 14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   .sheetbar .hint { color:var(--muted); font-size:14px; }
@@ -117,7 +135,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null, sheet: null, messages: [], open: {}, cur: {}, at: {}, price: {}, confirm: null };
+  var S = { session: null, allowed: null, tab: 'approve', bids: [], score: [], rules: [], contractors: [], msg: null, recovering: false, lostOpen: null, sheet: null, messages: [], open: {}, cur: {}, at: {}, price: {}, confirm: null, draft: {}, pending: false, live: false, selfWrite: 0 };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -156,12 +174,28 @@
   function fail(error) { say('err', 'That did not work: ' + (error && error.message ? error.message : 'unknown error')); }
   function scoreFor(id) { for (var i = 0; i < S.score.length; i++) if (S.score[i].contractor_id === id) return S.score[i]; return null; }
   function cname(b) { return b.contractors && b.contractors.name ? b.contractors.name : 'Unknown contractor'; }
+  function cents(v) { if (v === null || v === undefined || !isFinite(v)) return '\u2014'; return (Math.round(v * 1000) / 10).toFixed(1) + '\u00A2 per sq ft'; }
+  function addOns(b) {
+    var a = (b.details || {}).add_ons;
+    if (!Array.isArray(a)) return [];
+    return a.filter(function (x) { return x && typeof x === 'object' && String(x.name || '').trim(); }).map(function (x) {
+      return { name: String(x.name).trim(), amount: toNum(x.amount), included: !!x.included, note: x.note ? String(x.note) : '' };
+    });
+  }
+  function addOnSum(items) { var t = 0; items.forEach(function (a) { if (a.included && a.amount) t += a.amount; }); return Math.round(t * 100) / 100; }
+  function profitAt(b, base) {
+    if (b.est_cost === null || b.est_cost === undefined || !base) return null;
+    var ref = (b.recommended_bid !== null && b.recommended_bid !== undefined) ? Number(b.recommended_bid) : 0;
+    var cost = Number(b.est_cost) - 0.05 * ref + 0.05 * base;
+    return { cost: cost, profit: base - cost, pct: Math.round(100 * (base - cost) / base) };
+  }
   function list(title, items) {
     if (!items || !items.length) return null;
     return el('div', {}, [el('h3', { text: title }), el('ul', {}, items.map(function (t) { return el('li', { text: typeof t === 'string' ? t : JSON.stringify(t) }); }))]);
   }
 
   async function loadAll() {
+    S.selfWrite = Date.now(); S.pending = false;
     var r = await Promise.all([
       db.from('bids').select('*, contractors(name)').order('created_at', { ascending: false }),
       db.from('contractor_scorecard').select('*').order('name'),
@@ -171,13 +205,39 @@
     ]);
     for (var i = 0; i < r.length; i++) if (r[i].error) { fail(r[i].error); return; }
     S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data; S.messages = r[4].data;
+    S.selfWrite = Date.now();
     render();
   }
+
+  // Live updates: when anyone changes a bid, a message or a rule, reload without a manual refresh.
+  var liveCh = null, liveTimer = null;
+  function busy() {
+    var a = document.activeElement;
+    var typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox';
+    return !!typing || !!S.confirm || !!S.lostOpen || !!S.sheet || S.tab === 'add' || S.tab === 'rules' || S.tab === 'contractors';
+  }
+  function showPending() { var p = document.getElementById('pending'); if (p) p.style.display = S.pending ? '' : 'none'; }
+  function onRemote() {
+    if (Date.now() - S.selfWrite < 1500) return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(function () { if (busy()) { S.pending = true; showPending(); } else loadAll(); }, 400);
+  }
+  function showLive() { var d = document.getElementById('livedot'); if (d) { d.className = 'live' + (S.live ? ' on' : ''); d.textContent = S.live ? 'Live' : 'Not live'; } }
+  function startLive() {
+    if (liveCh || typeof db.channel !== 'function') return;
+    liveCh = db.channel('mg-live');
+    ['bids', 'bid_messages', 'pricing_rules', 'contractors'].forEach(function (t) {
+      liveCh.on('postgres_changes', { event: '*', schema: 'public', table: t }, onRemote);
+    });
+    liveCh.subscribe(function (status) { S.live = status === 'SUBSCRIBED'; showLive(); });
+  }
+  function stopLive() { if (liveCh) { try { db.removeChannel(liveCh); } catch (e) {} liveCh = null; } S.live = false; }
+  document.addEventListener('focusout', function () { setTimeout(function () { if (S.pending && !busy()) loadAll(); }, 700); });
 
   async function checkAllowed() {
     var r = await db.from('allowed_users').select('email');
     S.allowed = !r.error && r.data && r.data.length > 0;
-    if (S.allowed) await loadAll(); else render();
+    if (S.allowed) { await loadAll(); startLive(); } else render();
   }
 
   function viewLogin() {
@@ -264,7 +324,9 @@
     var d = b.details || {};
     var lines = strings(d.scope_lines); if (!lines.length) lines = STANDARD_SCOPE;
     var notes = strings(d.sheet_notes); if (!notes.length) notes = STANDARD_NOTES;
-    var title = (typeof d.work_title === 'string' && d.work_title.trim()) ? d.work_title.trim() : 'FINAL CLEAN';
+    var inc = addOns(b).filter(function (a) { return a.included; });
+    if (inc.length) lines = lines.concat(inc.map(function (a) { return a.name; }));
+    var title = (typeof d.work_title === 'string' && d.work_title.trim()) ? d.work_title.trim() : ('FINAL CLEAN' + (inc.length ? ' AND ' + (inc.length === 1 ? inc[0].name.toUpperCase() : 'ADD-ONS') : ''));
     return el('div', { class: 'sheet' + (mini ? ' mini' : '') }, [
         el('img', { class: 'logo', src: 'logo.png', alt: 'Bluefox Cleaning Solutions' }),
         el('p', {}, ['DATE: ', el('b', { text: sheetDate(b) })]),
@@ -315,12 +377,14 @@
 
   function thread(b) {
     var msgs = S.messages.filter(function (m) { return m.bid_id === b.id; });
-    var box = el('textarea', { class: 'msgin', placeholder: 'Tell Claude what to change or fix. For example: "The area is the whole building" or "Add $300 for the glass".' });
+    var box = el('textarea', { class: 'msgin', placeholder: 'Tell Claude what to change or fix. For example: "The area is the whole building" or "Add $300 for the glass".', oninput: function () { S.draft[b.id] = box.value; } });
+    if (S.draft[b.id]) box.value = S.draft[b.id];
     async function send() {
       var t = box.value.trim();
       if (!t) { say('err', 'Type a message first.'); return; }
       var r = await db.from('bid_messages').insert({ bid_id: b.id, role: 'office', author: S.session.user.email, body: t });
       if (r.error) { fail(r.error); return; }
+      delete S.draft[b.id];
       S.msg = { kind: 'info', text: 'Message saved. Claude will update this bid and answer here.' }; await loadAll();
     }
     var waiting = msgs.some(function (m) { return m.role === 'office' && !m.handled_at; });
@@ -342,11 +406,52 @@
     var sc = scoreFor(b.contractor_id);
     if (S.confirm && S.confirm.id === b.id) return confirmCard(b);
     var typed = S.price[b.id];
-    var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: typed !== undefined ? typed : (n.price !== null && n.price !== undefined ? String(n.price) : ''), oninput: function () { S.price[b.id] = priceIn.value; } });
+    var sqft = b.total_sqft ? Number(b.total_sqft) : 0;
+    var extras = addOns(b);
+    var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: typed !== undefined ? typed : (n.price !== null && n.price !== undefined ? String(n.price) : ''), oninput: function () { S.price[b.id] = priceIn.value; recalc(); } });
+    var bidV = el('div', { class: 'v' }), bidS = el('div', { class: 's' }), profV = el('div', { class: 'v' }), profS = el('div', { class: 's' });
+    var rateV = el('div', { class: 'ratev' }), totV = el('b', {});
+    var crewText = (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '');
+    function recalc() {
+      var base = toNum(priceIn.value), add = addOnSum(extras);
+      var total = base !== null ? Math.round((base + add) * 100) / 100 : null;
+      bidV.textContent = total !== null ? money2(total) : '\u2014';
+      bidS.textContent = (base !== null && sqft ? cents(base / sqft) : '\u2014') + (add ? ' \u00B7 includes ' + money2(add) + ' in add-ons' : '');
+      rateV.textContent = base !== null && sqft ? cents(base / sqft) : '\u2014';
+      totV.textContent = total !== null ? money2(total) : '\u2014';
+      var pr = base !== null ? profitAt(b, base) : null;
+      profV.className = 'v ' + (pr && pr.pct < 20 ? 'bad' : 'good');
+      profV.textContent = pr ? money(pr.profit) + ' (' + pr.pct + '%)' : '\u2014';
+      profS.textContent = pr ? 'Cost ' + money(pr.cost) + (crewText ? ' \u00B7 ' + crewText : '') + (pr.pct < 20 ? ' \u00B7 under the 20% floor' : '') + (add ? ' \u00B7 add-ons not counted' : '') : 'No cost estimate saved';
+    }
+    function stepRate(dir) {
+      if (!sqft) return;
+      var base = toNum(priceIn.value); if (base === null) base = 0;
+      var next = Math.max(0, Math.round((base + dir * 0.01 * sqft) * 100) / 100);
+      priceIn.value = String(next); S.price[b.id] = priceIn.value; recalc();
+    }
+    async function saveAddOns(redraw) {
+      S.selfWrite = Date.now();
+      var nd = Object.assign({}, b.details || {}, { add_ons: extras });
+      var r = await db.from('bids').update({ details: nd }).eq('id', b.id);
+      S.selfWrite = Date.now();
+      if (r.error) { fail(r.error); return; }
+      b.details = nd;
+      if (redraw) render(); else recalc();
+    }
+    var aoName = el('input', { type: 'text', list: 'aolist', placeholder: 'For example: Floor waxing' });
+    var aoAmt = el('input', { type: 'text', inputmode: 'decimal', placeholder: '0.00' });
+    function addAddOn() {
+      var nm = aoName.value.trim(), am = toNum(aoAmt.value);
+      if (!nm) { say('err', 'Type a name for the add-on.'); return; }
+      if (am === null || am <= 0) { say('err', 'Type the price for the add-on.'); return; }
+      extras.push({ name: nm, amount: am, included: true, note: '' }); S.msg = null; saveAddOns(true);
+    }
     function approve() {
       var p = toNum(priceIn.value);
       if (p === null || p <= 0) { say('err', 'Enter the final bid price before approving.'); return; }
-      S.confirm = { id: b.id, price: p, step: 1, ticked: false }; S.msg = null; render(); window.scrollTo(0, 0);
+      var add = addOnSum(extras);
+      S.confirm = { id: b.id, price: Math.round((p + add) * 100) / 100, base: p, step: 1, ticked: false }; S.msg = null; render(); window.scrollTo(0, 0);
     }
     async function skip() {
       if (!window.confirm('Mark "' + b.project_name + '" as not bidding?')) return;
@@ -364,16 +469,16 @@
       : stops ? el('span', { class: 'pill wait', text: stops + (stops === 1 ? ' thing' : ' things') + ' to settle before approving' })
       : el('span', { class: 'pill ok', text: 'Ready to approve' });
     var facts = [cname(b), cap(b.building_type), b.total_sqft ? num(b.total_sqft) + ' sq ft' : null, awayText(b.drive_time_hours), d.due ? 'Due ' + String(d.due) : null].filter(Boolean).join(' · ');
-    var crew = (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '');
     var priceTable = Array.isArray(d.price_build) && d.price_build.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Item' }), el('th', { text: 'Math' }), el('th', { class: 'r', text: 'Amount' })])]), el('tbody', {}, d.price_build.map(function (p) { return el('tr', {}, [el('td', { text: String(p.item || '') }), el('td', { text: String(p.math || '') }), el('td', { class: 'r', text: money(p.amount) })]); }))]) : null;
     var takeTable = Array.isArray(d.takeoff) && d.takeoff.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Fact' }), el('th', { text: 'Value' }), el('th', { text: 'Page' }), el('th', { text: 'Exact?' })])]), el('tbody', {}, d.takeoff.map(function (t) { return el('tr', {}, [el('td', { text: String(t.fact || '') }), el('td', { text: String(t.value || '') }), el('td', { text: String(t.page || '') }), el('td', { text: t.exact === false ? 'Estimated' : 'Exact' })]); }))]) : null;
+    recalc();
     return el('div', { class: 'card' }, [
       pill,
       el('h2', { text: b.project_name }),
       el('div', { class: 'sub', text: facts }),
       el('div', { class: 'nums' }, [
-        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Bid' }), el('div', { class: 'v', text: money(n.price) }), el('div', { class: 's', text: rate(n.perSq) })]),
-        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Profit' }), el('div', { class: 'v ' + (thin ? 'bad' : 'good'), text: n.pct !== null ? money(n.profit) + ' (' + n.pct + '%)' : money(n.profit) }), el('div', { class: 's', text: n.cost !== null && n.cost !== undefined ? 'Cost ' + money(n.cost) + (crew ? ' · ' + crew : '') : 'No cost estimate saved' })])
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Bid total' }), bidV, bidS]),
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Profit on the cleaning price' }), profV, profS])
       ]),
       sc && sc.price_drop_flag ? el('div', { class: 'warn', text: 'Lost ' + sc.losses_in_a_row + ' bids in a row with ' + sc.name + '. Suggested: lower the rate by $' + Number(sc.recommended_drop_per_sqft).toFixed(2) + ' per sq ft, as long as profit stays at 20% or more.' }) : null,
       flags.length ? el('div', {}, [
@@ -384,10 +489,34 @@
       })).concat([
         flags.length > 3 ? el('button', { class: 'linkbtn', text: showAll ? 'Show fewer' : 'Show all ' + flags.length, onclick: function () { S.open[b.id] = !showAll; render(); } }) : null
       ])) : null,
+      el('div', { class: 'tune' }, [
+        el('h3', { text: 'Adjust the price' }),
+        el('div', { class: 'row', style: 'margin-top:4px' }, [el('div', { class: 'f' }, [el('label', { text: 'Cleaning price' }), priceIn])]),
+        sqft ? el('div', { class: 'step' }, [
+          el('button', { class: 'b alt', text: '\u2212 1\u00A2', title: 'Lower the rate by one cent per sq ft', onclick: function () { stepRate(-1); } }),
+          rateV,
+          el('button', { class: 'b alt', text: '+ 1\u00A2', title: 'Raise the rate by one cent per sq ft', onclick: function () { stepRate(1); } }),
+          el('span', { class: 'sub', style: 'margin:0', text: 'on ' + num(sqft) + ' sq ft. Each cent moves the price by ' + money2(0.01 * sqft) + '.' })
+        ]) : null,
+        el('h3', { text: 'Add-ons' }),
+        extras.length ? el('div', {}, extras.map(function (a, i) {
+          var box = el('input', { type: 'checkbox', checked: a.included, onchange: function () { a.included = box.checked; saveAddOns(false); } });
+          var amt = el('input', { class: 'amt', type: 'text', inputmode: 'decimal', value: a.amount !== null ? String(a.amount) : '', placeholder: '0.00',
+            oninput: function () { a.amount = toNum(amt.value); recalc(); }, onchange: function () { a.amount = toNum(amt.value); saveAddOns(false); } });
+          return el('div', { class: 'ao' }, [box, el('div', { class: 'nm' }, [a.name, a.note ? el('small', { text: a.note }) : null]), amt,
+            el('button', { class: 'linkbtn', text: 'Remove', onclick: function () { extras.splice(i, 1); saveAddOns(true); } })]);
+        })) : el('div', { class: 'sub', style: 'margin:0', text: 'None yet. Tick an add-on to put it in the total and on the bid sheet.' }),
+        el('div', { class: 'aonew' }, [
+          el('div', { class: 'f' }, [el('label', { text: 'New add-on' }), aoName]),
+          el('div', { style: 'width:130px' }, [el('label', { text: 'Price' }), aoAmt]),
+          el('button', { class: 'b alt', text: 'Add', onclick: addAddOn }),
+          el('datalist', { id: 'aolist' }, ['Floor waxing', 'Pressure washing', 'High ceiling dusting', 'High window washing', 'Carpet cleaning', 'Second trip'].map(function (t) { return el('option', { value: t }); }))
+        ]),
+        el('div', { class: 'totline' }, ['Bid total with add-ons: ', totV])
+      ]),
       el('div', { class: 'row' }, [
-        el('div', { class: 'f' }, [el('label', { text: 'Final bid price' }), priceIn]),
         el('button', { class: 'b ok', text: 'Approve', onclick: approve }),
-        el('button', { class: 'b alt', text: 'Preview bid sheet', onclick: function () { var p = toNum(priceIn.value); if (p === null || p <= 0) { say('err', 'Enter the final bid price first.'); return; } openSheet(b, p); } }),
+        el('button', { class: 'b alt', text: 'Preview bid sheet', onclick: function () { var p = toNum(priceIn.value); if (p === null || p <= 0) { say('err', 'Enter the cleaning price first.'); return; } openSheet(b, Math.round((p + addOnSum(extras)) * 100) / 100); } }),
         el('button', { class: 'b no', text: 'Not bidding', onclick: skip })
       ]),
       el('div', { style: 'margin-top:14px' }, [
@@ -404,9 +533,11 @@
 
   function confirmCard(b) {
     var c = S.confirm, d = b.details || {};
-    var cost = b.est_cost;
-    var profit = (cost !== null && cost !== undefined) ? c.price - cost : null;
-    var pct = profit !== null ? Math.round(100 * profit / c.price) : null;
+    var base = (c.base !== null && c.base !== undefined) ? c.base : c.price;
+    var pr = profitAt(b, base);
+    var profit = pr ? pr.profit : null;
+    var pct = pr ? pr.pct : null;
+    var inc = addOns(b).filter(function (a) { return a.included && a.amount; });
     var settle = (Array.isArray(d.flags) ? d.flags : []).map(flagParts).filter(function (f) { return f.stop; }).map(function (f) { return f.short; });
     if (pct !== null && pct < 20) settle.push('Profit at this price is ' + pct + '%, under the 20% floor');
     function back() { if (c.step === 2) { c.step = 1; } else { S.confirm = null; } S.msg = null; render(); window.scrollTo(0, 0); }
@@ -430,9 +561,11 @@
         el('table', { class: 'facts' }, [el('tbody', {}, [
           fact('Project', b.project_name),
           fact('Contractor', cname(b)),
-          fact('Bid price', money2(c.price), true),
-          fact('Per sq ft', b.total_sqft ? rate(c.price / b.total_sqft) + ' on ' + num(b.total_sqft) + ' sq ft' : null),
-          fact('Profit', profit !== null ? money(profit) + ' (' + pct + '%)' : 'Not calculated. No cost estimate saved'),
+          fact('Bid total', money2(c.price), true),
+          fact('Cleaning price', inc.length ? money2(base) : null),
+          fact('Add-ons', inc.length ? inc.map(function (a) { return a.name + ' ' + money2(a.amount); }).join(', ') : null),
+          fact('Per sq ft', b.total_sqft ? cents(base / b.total_sqft) + ' on ' + num(b.total_sqft) + ' sq ft' : null),
+          fact('Profit', profit !== null ? money(profit) + ' (' + pct + '%)' + (inc.length ? ' on the cleaning price' : '') : 'Not calculated. No cost estimate saved'),
           fact('Claude recommended', rec !== null && rec !== undefined && Number(rec) !== c.price ? money2(rec) : null),
           fact('Due', d.due ? String(d.due) : null)
         ])]),
@@ -668,7 +801,8 @@
     else if (S.tab === 'rules') body = viewRules();
     else body = viewAdd();
     return el('main', {}, [
-      el('nav', {}, tabs.map(function (t) { return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.confirm = null; render(); } }, [t[1], t[2] ? el('span', { class: 'n', text: String(t[2]) }) : null]); })),
+      el('nav', {}, tabs.map(function (t) { return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.confirm = null; if (S.pending) loadAll(); else render(); } }, [t[1], t[2] ? el('span', { class: 'n', text: String(t[2]) }) : null]); })),
+      el('div', { id: 'pending', class: 'msg info', style: S.pending ? null : 'display:none' }, ['This page has new changes. ', el('button', { class: 'linkbtn', text: 'Show them', onclick: function () { loadAll(); } })]),
       msgBox(),
       body
     ]);
@@ -679,7 +813,7 @@
     var signedIn = !!S.session;
     app.appendChild(el('header', {}, [
       el('h1', { text: 'Bluefox MG' }),
-      signedIn ? el('div', { class: 'who' }, [el('span', { text: S.session.user.email }), el('button', { class: 'link', text: 'Sign out', onclick: function () { db.auth.signOut(); } })]) : null
+      signedIn ? el('div', { class: 'who' }, [S.allowed ? el('span', { id: 'livedot', class: 'live' + (S.live ? ' on' : ''), text: S.live ? 'Live' : 'Not live', title: 'When this says Live, changes show up on their own.' }) : null, el('span', { text: S.session.user.email }), el('button', { class: 'link', text: 'Sign out', onclick: function () { db.auth.signOut(); } })]) : null
     ]));
     if (S.recovering) { app.appendChild(viewRecover()); return; }
     if (!signedIn) { app.appendChild(viewLogin()); return; }
@@ -694,7 +828,7 @@
     if (event === 'PASSWORD_RECOVERY') S.recovering = true;
     var now = session ? session.user.id : null;
     if (now !== before) {
-      S.allowed = null; S.msg = null; render();
+      S.allowed = null; S.msg = null; stopLive(); render();
       if (session) setTimeout(checkAllowed, 0);
     } else render();
   });
