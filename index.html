@@ -439,13 +439,34 @@
       b.details = nd;
       if (redraw) render(); else recalc();
     }
-    var aoName = el('input', { type: 'text', list: 'aolist', placeholder: 'For example: Floor waxing' });
+    // A saved rule with a per sq ft rate (for example Floor waxing) fills in the rate and does the math.
+    function rateRule(name) {
+      var k = String(name || '').trim().toLowerCase(); if (!k) return null;
+      for (var i = 0; i < S.rules.length; i++) {
+        var r = S.rules[i];
+        if (String(r.topic || '').trim().toLowerCase() === k && /sq ?ft/i.test(String(r.unit || '')) && toNum(r.amount)) return r;
+      }
+      return null;
+    }
+    var aoHint = el('div', { class: 'sub', style: 'margin:8px 0 0; display:none' });
+    var aoName = el('input', { type: 'text', list: 'aolist', placeholder: 'For example: Floor waxing', oninput: function () {
+      var r = rateRule(aoName.value);
+      if (r) { if (!aoRate.value.trim()) aoRate.value = String(toNum(r.amount)); aoHint.textContent = String(r.rule || ''); aoHint.style.display = ''; aoMath(); }
+      else { aoHint.style.display = 'none'; }
+    } });
+    var aoQty = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'optional', oninput: function () { aoMath(); } });
+    var aoRate = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'optional', oninput: function () { aoMath(); } });
     var aoAmt = el('input', { type: 'text', inputmode: 'decimal', placeholder: '0.00' });
+    function aoMath() {
+      var q = toNum(aoQty.value), r = toNum(aoRate.value);
+      if (q !== null && r !== null && q > 0 && r > 0) aoAmt.value = (Math.round(q * r * 100) / 100).toFixed(2);
+    }
     function addAddOn() {
-      var nm = aoName.value.trim(), am = toNum(aoAmt.value);
+      var nm = aoName.value.trim(), am = toNum(aoAmt.value), q = toNum(aoQty.value), r = toNum(aoRate.value);
       if (!nm) { say('err', 'Type a name for the add-on.'); return; }
-      if (am === null || am <= 0) { say('err', 'Type the price for the add-on.'); return; }
-      extras.push({ name: nm, amount: am, included: true, note: '' }); S.msg = null; saveAddOns(true);
+      if (am === null || am <= 0) { say('err', 'Type the price for the add-on, or the sq ft and the rate.'); return; }
+      var note = (q && r && Math.abs(q * r - am) < 0.01) ? num(q) + ' sq ft x $' + r.toFixed(2) + ' per sq ft' : '';
+      extras.push({ name: nm, amount: am, included: true, note: note }); S.msg = null; saveAddOns(true);
     }
     function approve() {
       var p = toNum(priceIn.value);
@@ -508,10 +529,13 @@
         })) : el('div', { class: 'sub', style: 'margin:0', text: 'None yet. Tick an add-on to put it in the total and on the bid sheet.' }),
         el('div', { class: 'aonew' }, [
           el('div', { class: 'f' }, [el('label', { text: 'New add-on' }), aoName]),
+          el('div', { style: 'width:110px' }, [el('label', { text: 'Sq ft' }), aoQty]),
+          el('div', { style: 'width:110px' }, [el('label', { text: 'Rate per sq ft' }), aoRate]),
           el('div', { style: 'width:130px' }, [el('label', { text: 'Price' }), aoAmt]),
           el('button', { class: 'b alt', text: 'Add', onclick: addAddOn }),
           el('datalist', { id: 'aolist' }, ['Floor waxing', 'Pressure washing', 'High ceiling dusting', 'High window washing', 'Carpet cleaning', 'Second trip'].map(function (t) { return el('option', { value: t }); }))
         ]),
+        aoHint,
         el('div', { class: 'totline' }, ['Bid total with add-ons: ', totV])
       ]),
       el('div', { class: 'row' }, [
