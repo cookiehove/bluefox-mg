@@ -385,7 +385,7 @@
       var r = await db.from('bid_messages').insert({ bid_id: b.id, role: 'office', author: S.session.user.email, body: t });
       if (r.error) { fail(r.error); return; }
       delete S.draft[b.id];
-      S.msg = { kind: 'info', text: 'Message saved. Claude will update this bid and answer here.' }; await loadAll();
+      S.msg = { kind: 'info', text: 'Message saved. Claude checks for messages every hour on weekdays, 8 AM to 6 PM, and will answer here.' }; await loadAll();
     }
     var waiting = msgs.some(function (m) { return m.role === 'office' && !m.handled_at; });
     return el('div', { class: 'thread' }, [
@@ -394,7 +394,7 @@
         var who = m.role === 'claude' ? 'Claude' : String(m.author || 'Office').split('@')[0];
         return el('div', { class: 'bubble ' + (m.role === 'claude' ? 'ai' : 'me') }, [el('div', { class: 'who2', text: who + ' · ' + when(m.created_at) }), el('div', { text: m.body })]);
       })) : null,
-      waiting ? el('div', { class: 'sub', text: 'Waiting for Claude to read the latest message.' }) : null,
+      waiting ? el('div', { class: 'sub', text: 'Waiting for Claude to read the latest message. The next check is within the hour on weekdays, 8 AM to 6 PM.' }) : null,
       box,
       el('div', { class: 'row' }, [el('button', { class: 'b alt', text: 'Send to Claude', onclick: send })])
     ]);
