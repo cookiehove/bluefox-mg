@@ -53,6 +53,10 @@
   .tag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; }
   .tag.won { background:#e3f4ea; color:var(--good); } .tag.lost { background:#fdecea; color:var(--bad); }
   .tag.flag { background:var(--warn-bg); color:#8a4b00; border:1px solid var(--warn-line); }
+  .tag.new { background:#eef2f6; color:#4a5a6a; }
+  .past { margin:-4px 0 12px; font-size:15px; }
+  .past details { margin:4px 0 0; }
+  .past summary { font-size:14px; }
   .empty { color:var(--muted); padding:24px; text-align:center; }
   .login { max-width:420px; margin:60px auto; }
   .login .row { flex-direction:column; align-items:stretch; }
@@ -174,6 +178,48 @@
   function fail(error) { say('err', 'That did not work: ' + (error && error.message ? error.message : 'unknown error')); }
   function scoreFor(id) { for (var i = 0; i < S.score.length; i++) if (S.score[i].contractor_id === id) return S.score[i]; return null; }
   function cname(b) { return b.contractors && b.contractors.name ? b.contractors.name : 'Unknown contractor'; }
+  // Past work: the owner's "Jobs done" list (table past_jobs), matched to a contractor by name.
+  // The same name apart from Inc, LLC, Company and the like is a match. The same name apart from words
+  // like Construction or Builders is only a possible match, and the card says to check it.
+  var CO_LEGAL = /^(inc|llc|corp|co|company|companies|corporation|incorporated|ltd|the|of|va)$/;
+  var CO_TRADE = /^(construction|constructors|contracting|contractors|contractor|builders|builder|building|group|general|services|svc|designbuild|design|build|commercial|development|management|engineers|and)$/;
+  function coKey(name, loose) {
+    return String(name || '').toLowerCase().replace(/&/g, ' and ').replace(/[.'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+      .filter(function (w) { return w && !CO_LEGAL.test(w) && !(loose && CO_TRADE.test(w)); }).join(' ');
+  }
+  function pastFor(name) {
+    var k = coKey(name), kl = coKey(name, true), out = { kind: 'new', name: '', jobs: [], likely: [] };
+    if (!kl) return out;
+    var exact = [], maybe = [];
+    (S.past || []).forEach(function (p) { if (!p.contractor) return; if (coKey(p.contractor) === k) exact.push(p); else if (coKey(p.contractor, true) === kl) maybe.push(p); });
+    var rows = exact.length ? exact : maybe;
+    if (!rows.length) return out;
+    out.kind = exact.length ? 'yes' : 'maybe'; out.name = rows[0].contractor;
+    rows.forEach(function (p) { (p.sure ? out.jobs : out.likely).push(p); });
+    return out;
+  }
+  function pastText(h) {
+    if (h.kind === 'new') return 'No past jobs with this company on our list.';
+    var n = h.jobs.length, m = h.likely.length;
+    var c = n ? n + (n === 1 ? ' job' : ' jobs') + ' done' : '';
+    var l = m ? (n ? ', plus ' + m + ' more' : m + (m === 1 ? ' job' : ' jobs')) + ' that ' + (m === 1 ? 'looks' : 'look') + ' like theirs' : '';
+    if (h.kind === 'maybe') return 'Our list has ' + c + l + ' for “' + h.name + '”. Check that it is the same company.';
+    return 'We have worked for them before: ' + c + l + '.';
+  }
+  function pastTable(rows) {
+    return el('table', {}, [
+      el('thead', {}, [el('tr', {}, [el('th', { text: 'Job' }), el('th', { text: 'Where' }), el('th', { class: 'r', text: 'Sq ft' }), el('th', { class: 'r', text: 'Price' }), el('th', { text: 'Note' })])]),
+      el('tbody', {}, rows.map(function (p) { return el('tr', {}, [el('td', { text: p.job }), el('td', { text: p.place || '' }), el('td', { class: 'r', text: p.sqft ? num(p.sqft) : '' }), el('td', { class: 'r', text: p.price !== null && p.price !== undefined ? money(p.price) : '' }), el('td', { text: p.note || '' })]); }))
+    ]);
+  }
+  function pastBox(b) {
+    var h = pastFor(cname(b)), all = h.jobs.concat(h.likely);
+    var tag = h.kind === 'yes' ? el('span', { class: 'tag won', text: 'Past client' }) : h.kind === 'maybe' ? el('span', { class: 'tag flag', text: 'Possible past client' }) : el('span', { class: 'tag new', text: 'New company' });
+    return el('div', { class: 'past' }, [
+      el('div', {}, [tag, ' ' + pastText(h)]),
+      all.length ? el('details', {}, [el('summary', { text: all.length === 1 ? 'See the job' : 'See the ' + all.length + ' jobs' }), pastTable(all)]) : null
+    ]);
+  }
   function cents(v) { if (v === null || v === undefined || !isFinite(v)) return '\u2014'; return (Math.round(v * 1000) / 10).toFixed(1) + '\u00A2 per sq ft'; }
   function addOns(b) {
     var a = (b.details || {}).add_ons;
@@ -201,10 +247,11 @@
       db.from('contractor_scorecard').select('*').order('name'),
       db.from('pricing_rules').select('*, contractors(name)').eq('active', true).order('created_at', { ascending: false }),
       db.from('contractors').select('id, name').order('name'),
-      db.from('bid_messages').select('*').order('created_at')
+      db.from('bid_messages').select('*').order('created_at'),
+      db.from('past_jobs').select('*').order('id')
     ]);
     for (var i = 0; i < r.length; i++) if (r[i].error) { fail(r[i].error); return; }
-    S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data; S.messages = r[4].data;
+    S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data; S.messages = r[4].data; S.past = r[5].data;
     S.selfWrite = Date.now();
     render();
   }
@@ -497,6 +544,7 @@
       pill,
       el('h2', { text: b.project_name }),
       el('div', { class: 'sub', text: facts }),
+      pastBox(b),
       el('div', { class: 'nums' }, [
         el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Bid total' }), bidV, bidS]),
         el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Profit on the cleaning price' }), profV, profS])
@@ -585,6 +633,7 @@
         el('table', { class: 'facts' }, [el('tbody', {}, [
           fact('Project', b.project_name),
           fact('Contractor', cname(b)),
+          fact('Past work', pastText(pastFor(cname(b)))),
           fact('Bid total', money2(c.price), true),
           fact('Cleaning price', inc.length ? money2(base) : null),
           fact('Add-ons', inc.length ? inc.map(function (a) { return a.name + ' ' + money2(a.amount); }).join(', ') : null),
@@ -673,6 +722,20 @@
     ])]);
   }
 
+  function pastCard() {
+    var by = {}, order = [], none = 0;
+    (S.past || []).forEach(function (p) { if (!p.contractor) { none++; return; } if (!by[p.contractor]) { by[p.contractor] = { name: p.contractor, jobs: [], likely: [] }; order.push(p.contractor); } (p.sure ? by[p.contractor].jobs : by[p.contractor].likely).push(p); });
+    if (!order.length && !none) return null;
+    order.sort(function (a, b) { return (by[b].jobs.length + by[b].likely.length) - (by[a].jobs.length + by[a].likely.length) || a.localeCompare(b); });
+    return el('div', { class: 'card' }, [
+      el('h3', { text: 'Companies we have already worked for' }),
+      el('div', { class: 'sub', text: 'From the Jobs done list, October 2026. “Likely” means the list did not name the contractor on that job, but the project manager or phone number matches one of their other jobs.' + (none ? ' ' + none + (none === 1 ? ' more job on the list names' : ' more jobs on the list name') + ' no contractor at all.' : '') }),
+      el('table', {}, [
+        el('thead', {}, [el('tr', {}, [el('th', { text: 'Company' }), el('th', { class: 'r', text: 'Jobs' }), el('th', { class: 'r', text: 'Likely more' }), el('th', { text: 'Jobs done' })])]),
+        el('tbody', {}, order.map(function (k) { var c = by[k]; return el('tr', {}, [el('td', { text: c.name }), el('td', { class: 'r', text: String(c.jobs.length) }), el('td', { class: 'r', text: c.likely.length ? String(c.likely.length) : '' }), el('td', { text: c.jobs.concat(c.likely).map(function (p) { return p.job + (p.place ? ' (' + p.place + ')' : ''); }).join('; ') })]); }))
+      ])
+    ]);
+  }
   function viewContractors() {
     var name = el('input', { type: 'text', placeholder: 'Contractor name' });
     async function add() {
@@ -684,13 +747,15 @@
     return el('div', {}, [
       el('div', { class: 'card' }, [
         S.score.length ? el('table', {}, [
-          el('thead', {}, [el('tr', {}, ['Contractor', 'Sent', 'Won', 'Lost', 'Win rate', 'Lost in a row', 'Avg per sq ft', 'Flag'].map(function (h, i) { return el('th', { class: i >= 1 && i <= 6 ? 'r' : null, text: h }); }))]),
+          el('thead', {}, [el('tr', {}, ['Contractor', 'Past jobs', 'Sent', 'Won', 'Lost', 'Win rate', 'Lost in a row', 'Avg per sq ft', 'Flag'].map(function (h, i) { return el('th', { class: i >= 1 && i <= 7 ? 'r' : null, text: h }); }))]),
           el('tbody', {}, S.score.map(function (c) {
-            return el('tr', {}, [el('td', { text: c.name }), el('td', { class: 'r', text: String(c.bids_sent) }), el('td', { class: 'r', text: String(c.wins) }), el('td', { class: 'r', text: String(c.losses) }), el('td', { class: 'r', text: c.win_rate_pct === null ? '—' : c.win_rate_pct + '%' }), el('td', { class: 'r', text: String(c.losses_in_a_row) }), el('td', { class: 'r', text: c.avg_price_per_sqft === null ? '—' : '$' + c.avg_price_per_sqft }),
+            var ph = pastFor(c.name), pn = ph.jobs.length + ph.likely.length;
+            return el('tr', {}, [el('td', { text: c.name }), el('td', { class: 'r', text: ph.kind === 'yes' ? String(ph.jobs.length) + (ph.likely.length ? ' (+' + ph.likely.length + ' likely)' : '') : ph.kind === 'maybe' ? pn + '? check name' : '0' }), el('td', { class: 'r', text: String(c.bids_sent) }), el('td', { class: 'r', text: String(c.wins) }), el('td', { class: 'r', text: String(c.losses) }), el('td', { class: 'r', text: c.win_rate_pct === null ? '—' : c.win_rate_pct + '%' }), el('td', { class: 'r', text: String(c.losses_in_a_row) }), el('td', { class: 'r', text: c.avg_price_per_sqft === null ? '—' : '$' + c.avg_price_per_sqft }),
               el('td', {}, [c.price_drop_flag ? el('span', { class: 'tag flag', text: 'Drop $' + Number(c.recommended_drop_per_sqft).toFixed(2) }) : null])]);
           }))
         ]) : el('div', { class: 'empty', text: 'No contractors yet.' })
       ]),
+      pastCard(),
       el('div', { class: 'card' }, [el('h3', { text: 'Add a contractor' }), el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'Name' }), name]), el('button', { class: 'b', text: 'Add', onclick: add })])])
     ]);
   }
