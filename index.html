@@ -70,6 +70,10 @@
   .chk summary { color:var(--ink); font-weight:600; }
   .chk .more { margin-top:6px; font-size:14px; color:#33414f; font-weight:400; }
   .chk.plain { font-weight:600; }
+  .chk.done { border-color:#bfe3cd; background:#f1faf4; }
+  .chk .state { display:block; font-size:13px; font-weight:600; color:var(--good); margin-top:2px; }
+  .okbox { background:#f1faf4; border:1px solid #bfe3cd; border-radius:8px; padding:10px 12px; margin:10px 0; font-size:15px; }
+  button.b.any { background:#fff; color:#8a4b00; border-color:var(--warn-line); }
   .fold { border-top:1px solid var(--line); padding:9px 0; margin:0; }
   .fold summary { font-weight:600; }
   .cnt { color:var(--muted); font-weight:400; }
@@ -435,12 +439,40 @@
   function flagParts(f) {
     if (f && typeof f === 'object') {
       var sh = String(f.short || f.detail || '');
-      return { short: sh, detail: f.detail && String(f.detail) !== sh ? String(f.detail) : '', stop: f.level === 'stop' };
+      return { short: sh, detail: f.detail && String(f.detail) !== sh ? String(f.detail) : '', stop: f.level === 'stop', kind: f.kind ? String(f.kind) : '' };
     }
     var t = String(f), colon = t.indexOf(': '), dot = t.indexOf('. ');
     var k = (colon > 0 && colon < 60) ? colon : ((dot > 0 && dot < 90) ? dot : -1);
     if (k > 0) return { short: t.slice(0, k), detail: t, stop: false };
     return { short: t.length > 90 ? t.slice(0, 87) + '…' : t, detail: t.length > 90 ? t : '', stop: false };
+  }
+  // A "settle before approving" item about profit being under 20% settles itself once the price on the bid
+  // makes 20% or more. It only counts when the item was true at Claude's price, so nothing else is cleared by it.
+  function isProfitFlag(f) { return !!f.stop && (f.kind === 'profit' || (/\bprofit\b/i.test(f.short) && /\d\s*%/.test(f.short))); }
+  function rawPct(b, base) { var pr = profitAt(b, base); return pr && base ? 100 * pr.profit / base : null; }
+  function settledByPrice(b, f, base) {
+    if (!isProfitFlag(f)) return false;
+    var now = rawPct(b, base);
+    if (now === null || now < 20) return false;
+    var rec = toNum(b.recommended_bid);
+    if (rec === null || rec <= 0) return true;
+    var was = rawPct(b, rec);
+    return was !== null && was < 20;
+  }
+  // What was done about each item when the bid was approved. Saved on the bid (details.settle_log).
+  function settleLines(b) {
+    var lg = (b.details || {}).settle_log;
+    if (!lg || !Array.isArray(lg.items) || !lg.items.length) return null;
+    function pick(how) { return lg.items.filter(function (x) { return x && x.how === how; }).map(function (x) { return String(x.item || ''); }); }
+    var who = String(lg.by || 'the office').split('@')[0];
+    var byPrice = pick('price'), ticked = pick('confirmed'), anyway = pick('anyway');
+    return el('div', {}, [
+      anyway.length ? el('div', { class: 'warn' }, [el('b', { text: 'Submitted anyway by ' + who + ', without settling:' }), bullets(anyway)]) : null,
+      byPrice.length || ticked.length ? el('div', { class: 'okbox' }, [
+        byPrice.length ? el('div', {}, [el('b', { text: 'Settled by changing the price:' }), bullets(byPrice)]) : null,
+        ticked.length ? el('div', {}, [el('b', { text: 'Marked settled by ' + who + ':' }), bullets(ticked)]) : null
+      ]) : null
+    ]);
   }
   function fold(title, count, kids) {
     kids = (kids || []).filter(Boolean);
@@ -492,6 +524,8 @@
     var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: typed !== undefined ? typed : (n.price !== null && n.price !== undefined ? String(n.price) : ''), oninput: function () { S.price[b.id] = priceIn.value; recalc(); queueSave(); }, onchange: function () { savePrice(); } });
     var bidV = el('div', { class: 'v' }), bidS = el('div', { class: 's' }), profV = el('div', { class: 'v' }), profS = el('div', { class: 's' });
     var rateV = el('div', { class: 'ratev' }), totV = el('b', {});
+    var pill = el('span', { class: 'pill' }), anyBtn = el('button', { class: 'b any', text: 'Submit anyway', onclick: function () { approve(true); } });
+    var flagRows = [];
     var crewText = (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '');
     function recalc() {
       var base = toNum(priceIn.value), add = addOnSum(extras);
@@ -504,6 +538,20 @@
       profV.className = 'v ' + (pr && pr.pct < 20 ? 'bad' : 'good');
       profV.textContent = pr ? money(pr.profit) + ' (' + pr.pct + '%)' : '\u2014';
       profS.textContent = pr ? 'Cost ' + money(pr.cost) + (crewText ? ' \u00B7 ' + crewText : '') + (pr.pct < 20 ? ' \u00B7 under the 20% floor' : '') + (add ? ' \u00B7 add-ons not counted' : '') : 'No cost estimate saved';
+      // The badge and the items follow the price as it is typed: a profit item settles itself at 20% or more.
+      var open = 0;
+      flagRows.forEach(function (fr) {
+        if (!fr.f.stop) return;
+        var done = base !== null && settledByPrice(b, fr.f, base);
+        if (!done) open++;
+        fr.node.classList.toggle('stop', !done); fr.node.classList.toggle('done', done);
+        fr.state.style.display = done ? '' : 'none';
+        fr.state.textContent = done ? 'Settled: profit is ' + pr.pct + '% at this price' : '';
+      });
+      var thin = !!pr && pr.pct < 20;
+      pill.className = 'pill ' + (thin ? 'stop' : open ? 'wait' : 'ok');
+      pill.textContent = thin ? 'Profit is under 20%' : open ? open + (open === 1 ? ' thing' : ' things') + ' to settle before approving' : 'Ready to approve';
+      anyBtn.style.display = (thin || open) ? '' : 'none';
     }
     function stepRate(dir) {
       if (!sqft) return;
@@ -569,11 +617,11 @@
       var note = (q && r && Math.abs(q * r - am) < 0.01) ? num(q) + ' sq ft x $' + r.toFixed(2) + ' per sq ft' : '';
       extras.push({ name: nm, amount: am, included: true, note: note }); S.msg = null; saveAddOns(true);
     }
-    function approve() {
+    function approve(anyway) {
       var p = toNum(priceIn.value);
       if (p === null || p <= 0) { say('err', 'Enter the final bid price before approving.'); return; }
       var add = addOnSum(extras);
-      S.confirm = { id: b.id, price: Math.round((p + add) * 100) / 100, base: p, step: 1, ticked: false }; S.msg = null; render(); window.scrollTo(0, 0);
+      S.confirm = { id: b.id, price: Math.round((p + add) * 100) / 100, base: p, step: 1, ticked: false, anyway: anyway === true }; S.msg = null; render(); window.scrollTo(0, 0);
     }
     async function skip() {
       if (!window.confirm('Mark "' + b.project_name + '" as not bidding?')) return;
@@ -583,13 +631,14 @@
     }
     var flags = (Array.isArray(d.flags) ? d.flags : []).map(flagParts);
     flags = flags.filter(function (f) { return f.stop; }).concat(flags.filter(function (f) { return !f.stop; }));
-    var stops = flags.filter(function (f) { return f.stop; }).length;
     var showAll = !!S.open[b.id];
-    var shown = showAll ? flags : flags.slice(0, 3);
-    var thin = n.pct !== null && n.pct < 20;
-    var pill = thin ? el('span', { class: 'pill stop', text: 'Profit is under 20%' })
-      : stops ? el('span', { class: 'pill wait', text: stops + (stops === 1 ? ' thing' : ' things') + ' to settle before approving' })
-      : el('span', { class: 'pill ok', text: 'Ready to approve' });
+    var shown = showAll ? flags : flags.slice(0, Math.max(3, flags.filter(function (f) { return f.stop; }).length));
+    flagRows = flags.map(function (f) {
+      var state = el('span', { class: 'state', style: 'display:none' });
+      var node = f.detail ? el('details', { class: 'chk' + (f.stop ? ' stop' : '') }, [el('summary', {}, [f.short, state]), el('div', { class: 'more', text: f.detail })])
+        : el('div', { class: 'chk plain' + (f.stop ? ' stop' : '') }, [f.short, state]);
+      return { f: f, node: node, state: state };
+    });
     var facts = [cname(b), cap(b.building_type), b.total_sqft ? num(b.total_sqft) + ' sq ft' : null, awayText(b.drive_time_hours), d.due ? 'Due ' + String(d.due) : null].filter(Boolean).join(' · ');
     var priceTable = Array.isArray(d.price_build) && d.price_build.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Item' }), el('th', { text: 'Math' }), el('th', { class: 'r', text: 'Amount' })])]), el('tbody', {}, d.price_build.map(function (p) { return el('tr', {}, [el('td', { text: String(p.item || '') }), el('td', { text: String(p.math || '') }), el('td', { class: 'r', text: money(p.amount) })]); }))]) : null;
     var takeTable = Array.isArray(d.takeoff) && d.takeoff.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Fact' }), el('th', { text: 'Value' }), el('th', { text: 'Page' }), el('th', { text: 'Exact?' })])]), el('tbody', {}, d.takeoff.map(function (t) { return el('tr', {}, [el('td', { text: String(t.fact || '') }), el('td', { text: String(t.value || '') }), el('td', { text: String(t.page || '') }), el('td', { text: t.exact === false ? 'Estimated' : 'Exact' })]); }))]) : null;
@@ -608,11 +657,8 @@
       sc && sc.price_drop_flag ? el('div', { class: 'warn', text: 'Lost ' + sc.losses_in_a_row + ' bids in a row with ' + sc.name + '. Suggested: lower the rate by $' + Number(sc.recommended_drop_per_sqft).toFixed(2) + ' per sq ft, as long as profit stays at 20% or more.' }) : null,
       flags.length ? el('div', {}, [
         el('h3', { text: 'Check before approving' })
-      ].concat(shown.map(function (f) {
-        if (!f.detail) return el('div', { class: 'chk plain' + (f.stop ? ' stop' : ''), text: f.short });
-        return el('details', { class: 'chk' + (f.stop ? ' stop' : '') }, [el('summary', { text: f.short }), el('div', { class: 'more', text: f.detail })]);
-      })).concat([
-        flags.length > 3 ? el('button', { class: 'linkbtn', text: showAll ? 'Show fewer' : 'Show all ' + flags.length, onclick: function () { S.open[b.id] = !showAll; render(); } }) : null
+      ].concat(flagRows.slice(0, shown.length).map(function (fr) { return fr.node; })).concat([
+        (flags.length > shown.length || (showAll && flags.length > 3)) ? el('button', { class: 'linkbtn', text: showAll ? 'Show fewer' : 'Show all ' + flags.length, onclick: function () { S.open[b.id] = !showAll; render(); } }) : null
       ])) : null,
       el('div', { class: 'tune' }, [
         el('h3', { text: 'Adjust the price' }),
@@ -644,7 +690,8 @@
         el('div', { class: 'totline' }, ['Bid total with add-ons: ', totV])
       ]),
       el('div', { class: 'row' }, [
-        el('button', { class: 'b ok', text: 'Approve', onclick: approve }),
+        el('button', { class: 'b ok', text: 'Approve', onclick: function () { approve(false); } }),
+        anyBtn,
         el('button', { class: 'b alt', text: 'Preview bid sheet', onclick: function () { var p = toNum(priceIn.value); if (p === null || p <= 0) { say('err', 'Enter the cleaning price first.'); return; } openSheet(b, Math.round((p + addOnSum(extras)) * 100) / 100); } }),
         el('button', { class: 'b no', text: 'Not bidding', onclick: skip })
       ]),
@@ -667,18 +714,28 @@
     var profit = pr ? pr.profit : null;
     var pct = pr ? pr.pct : null;
     var inc = addOns(b).filter(function (a) { return a.included && a.amount; });
-    var settle = (Array.isArray(d.flags) ? d.flags : []).map(flagParts).filter(function (f) { return f.stop; }).map(function (f) { return f.short; });
-    if (pct !== null && pct < 20) settle.push('Profit at this price is ' + pct + '%, under the 20% floor');
+    var stopFlags = (Array.isArray(d.flags) ? d.flags : []).map(flagParts).filter(function (f) { return f.stop; });
+    var byPrice = stopFlags.filter(function (f) { return settledByPrice(b, f, base); }).map(function (f) { return f.short; });
+    var openFlags = stopFlags.filter(function (f) { return !settledByPrice(b, f, base); });
+    var settle = openFlags.map(function (f) { return f.short; });
+    if (pct !== null && pct < 20 && !openFlags.some(isProfitFlag)) settle.push('Profit at this price is ' + pct + '%, under the 20% floor');
+    var anyway = !!c.anyway && settle.length > 0;
     function back() { if (c.step === 2) { c.step = 1; } else { S.confirm = null; } S.msg = null; render(); window.scrollTo(0, 0); }
     function next() {
-      if (settle.length && !c.ticked) { say('err', 'Tick the box to confirm those items are settled, or go back.'); return; }
+      if (settle.length && !c.ticked && !anyway) { say('err', 'Tick the box to confirm those items are settled, press Submit anyway, or go back.'); return; }
       c.step = 2; S.msg = null; render(); window.scrollTo(0, 0);
     }
+    function goAnyway() { c.anyway = true; c.ticked = false; c.step = 2; S.msg = null; render(); window.scrollTo(0, 0); }
     async function finish() {
-      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: c.price, submitted_on: today(), approved_by: S.session.user.email, approved_at: new Date().toISOString() }).eq('id', b.id);
+      // Keep a record on the bid of how each item was handled: settled by the price, ticked as settled, or submitted anyway.
+      var who = S.session.user.email, at = new Date().toISOString();
+      var items = byPrice.map(function (t) { return { item: t, how: 'price' }; }).concat(settle.map(function (t) { return { item: t, how: anyway ? 'anyway' : 'confirmed' }; }));
+      var nd = Object.assign({}, b.details || {});
+      if (items.length) nd.settle_log = { by: who, at: at, price: c.price, cleaning_price: base, profit_pct: pct, submitted_anyway: anyway, items: items }; else delete nd.settle_log;
+      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: c.price, submitted_on: today(), approved_by: who, approved_at: at, details: nd }).eq('id', b.id);
       if (r.error) { fail(r.error); return; }
-      S.confirm = null; delete S.price[b.id];
-      S.msg = { kind: 'info', text: 'Approved: ' + b.project_name + ' at ' + money2(c.price) + '. It is now under Approved. It has not been sent in PlanHub yet.' }; await loadAll();
+      b.details = nd; S.confirm = null; delete S.price[b.id];
+      S.msg = { kind: 'info', text: 'Approved: ' + b.project_name + ' at ' + money2(c.price) + (anyway ? ', submitted anyway with ' + settle.length + (settle.length === 1 ? ' item' : ' items') + ' not settled' : '') + '. It is now under Approved. It has not been sent in PlanHub yet.' }; await loadAll();
     }
     function fact(k, v, big) { return v ? el('tr', {}, [el('td', { class: 'k', text: k }), el('td', { class: big ? 'big' : null, text: v })]) : null; }
     if (c.step === 1) {
@@ -700,13 +757,23 @@
           fact('Claude recommended', rec !== null && rec !== undefined && Number(rec) !== c.price ? money2(rec) : null),
           fact('Due', d.due ? String(d.due) : null)
         ])]),
-        settle.length ? el('div', { class: 'warn' }, [
+        byPrice.length ? el('div', { class: 'okbox' }, [
+          el('b', { text: 'Settled by the price (profit is now ' + pct + '%):' }),
+          bullets(byPrice)
+        ]) : null,
+        settle.length ? el('div', { class: 'warn' }, anyway ? [
+          el('b', { text: 'Submitting anyway, without settling:' }),
+          bullets(settle),
+          el('div', { style: 'margin-top:6px', text: 'This is saved on the bid so the owner and Claude can see it was submitted anyway.' })
+        ] : [
           el('b', { text: 'Marked to settle before approving:' }),
           bullets(settle),
-          el('label', { class: 'tick' }, [tick, el('span', { text: 'These are settled and the price accounts for them.' })])
+          el('label', { class: 'tick' }, [tick, el('span', { text: 'These are settled and the price accounts for them.' })]),
+          el('div', { class: 'sub', style: 'margin:8px 0 0', text: 'Not settled but want to send the bid? Press Submit anyway.' })
         ]) : null,
         el('div', { class: 'row' }, [
-          el('button', { class: 'b ok', text: 'Price is right, continue', onclick: next }),
+          el('button', { class: 'b ok', text: anyway ? 'Continue anyway' : 'Price is right, continue', onclick: next }),
+          settle.length && !anyway ? el('button', { class: 'b any', text: 'Submit anyway', onclick: goAnyway }) : null,
           el('button', { class: 'b alt', text: 'Go back', onclick: back })
         ])
       ]);
@@ -716,8 +783,9 @@
       el('h2', { text: 'Is this what the contractor should get?' }),
       el('div', { class: 'sub', text: 'This is the bid sheet as ' + cname(b) + ' will see it. Read the total and the work list.' }),
       sheetBody(b, c.price, true),
+      anyway ? el('div', { class: 'warn', text: 'Submitting anyway with ' + settle.length + (settle.length === 1 ? ' item' : ' items') + ' not settled: ' + settle.join('; ') + '.' }) : null,
       el('div', { class: 'row' }, [
-        el('button', { class: 'b ok', text: 'Approve this bid', onclick: finish }),
+        el('button', { class: 'b ok', text: anyway ? 'Submit anyway' : 'Approve this bid', onclick: finish }),
         el('button', { class: 'b alt', text: 'Go back', onclick: back })
       ])
     ]);
@@ -749,6 +817,7 @@
       el('span', { class: 'pill ' + (inPlanhub ? 'ok' : 'wait'), text: inPlanhub ? 'Sent in PlanHub ' + when(b.planhub_sent_at) : 'Approved. Not sent in PlanHub yet' }),
       el('h2', { text: b.project_name }),
       el('div', { class: 'sub', text: cname(b) + ' · approved ' + (b.submitted_on || '') + ' · ' + money(n.price) + ' (' + rate(n.perSq) + ')' + (b.approved_by ? ' · by ' + b.approved_by : '') }),
+      settleLines(b),
       open ? el('div', { class: 'row' }, [
         el('div', { class: 'f' }, [el('label', { text: 'Why was it lost?' }), reason]),
         el('div', { class: 'f' }, [el('label', { text: 'Winning price' }), win]),
