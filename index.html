@@ -54,6 +54,7 @@
   .tag.won { background:#e3f4ea; color:var(--good); } .tag.lost { background:#fdecea; color:var(--bad); }
   .tag.flag { background:var(--warn-bg); color:#8a4b00; border:1px solid var(--warn-line); }
   .tag.new { background:#eef2f6; color:#4a5a6a; }
+  .chg { border-top:1px solid var(--warn-line); padding:10px 0 4px; font-size:15px; }
   .past { margin:-4px 0 12px; font-size:15px; }
   .past details { margin:4px 0 0; }
   .past summary { font-size:14px; }
@@ -276,10 +277,14 @@
       db.from('pricing_rules').select('*, contractors(name)').eq('active', true).order('created_at', { ascending: false }),
       db.from('contractors').select('id, name').order('name'),
       db.from('bid_messages').select('*').order('created_at'),
-      db.from('past_jobs').select('*').order('id')
+      db.from('past_jobs').select('*').order('id'),
+      db.from('change_requests').select('*').eq('status', 'pending').order('created_at'),
+      db.from('allowed_users').select('email, role')
     ]);
     for (var i = 0; i < r.length; i++) if (r[i].error) { fail(r[i].error); return; }
-    S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data; S.messages = r[4].data; S.past = r[5].data;
+    S.bids = r[0].data; S.score = r[1].data; S.rules = r[2].data; S.contractors = r[3].data; S.messages = r[4].data; S.past = r[5].data; S.changes = r[6].data || [];
+    var meMail = String((S.session && S.session.user && S.session.user.email) || '').toLowerCase();
+    S.owner = (r[7].data || []).some(function (u) { return String(u.email || '').toLowerCase() === meMail && u.role === 'owner'; });
     S.selfWrite = Date.now();
     render();
   }
@@ -301,7 +306,7 @@
   function startLive() {
     if (liveCh || typeof db.channel !== 'function') return;
     liveCh = db.channel('mg-live');
-    ['bids', 'bid_messages', 'pricing_rules', 'contractors'].forEach(function (t) {
+    ['bids', 'bid_messages', 'pricing_rules', 'contractors', 'change_requests'].forEach(function (t) {
       liveCh.on('postgres_changes', { event: '*', schema: 'public', table: t }, onRemote);
     });
     liveCh.subscribe(function (status) { S.live = status === 'SUBSCRIBED'; showLive(); });
@@ -595,6 +600,7 @@
       el('div', { class: 'sub', text: facts }),
       pastBox(b),
       docBox(b),
+      changeBox(b),
       el('div', { class: 'nums' }, [
         el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Bid total' }), bidV, bidS]),
         el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Profit on the cleaning price' }), profV, profS])
@@ -774,6 +780,43 @@
     ])]);
   }
 
+  // Changes the office asked Claude for. Nothing is applied until the owner approves it here.
+  function changesFor(id) { return (S.changes || []).filter(function (c) { return c.bid_id === id; }); }
+  async function decideChange(c, yes) {
+    S.selfWrite = Date.now();
+    var r = await db.rpc('decide_change', { p_id: c.id, p_approve: yes });
+    S.selfWrite = Date.now();
+    if (r.error) { fail(r.error); return; }
+    S.msg = { kind: 'info', text: yes ? 'Approved. The change is now on the bid.' : 'Turned down. Nothing changed on the bid.' };
+    await loadAll();
+  }
+  function changeRow(c, withName) {
+    var b = null; for (var i = 0; i < S.bids.length; i++) if (S.bids[i].id === c.bid_id) b = S.bids[i];
+    var when = c.created_at ? new Date(c.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    return el('div', { class: 'chg' }, [
+      withName ? el('div', { style: 'font-weight:600', text: b ? b.project_name : 'A bid' }) : null,
+      el('div', { text: String(c.summary || '') }),
+      el('div', { class: 'sub', style: 'margin:4px 0 0', text: 'Asked for by ' + String(c.requested_by || 'the office') + (when ? ' on ' + when : '') + '. Not applied yet.' }),
+      S.owner ? el('div', { class: 'row', style: 'margin-top:8px' }, [
+        el('button', { class: 'b ok', text: 'Approve this change', onclick: function () { decideChange(c, true); } }),
+        el('button', { class: 'b no', text: 'Turn it down', onclick: function () { decideChange(c, false); } }),
+        withName && b && b.status === 'draft' ? el('button', { class: 'b alt', text: 'Open the bid', onclick: function () { S.cur.approve = b.id; S.msg = null; render(); window.scrollTo(0, 0); } }) : null
+      ]) : null
+    ]);
+  }
+  function changesCard() {
+    var list = S.changes || [];
+    if (!list.length) return null;
+    return el('div', { class: 'card', style: 'border-color:var(--warn-line)' }, [
+      el('h3', { style: 'margin-top:0', text: list.length === 1 ? '1 suggested change is waiting for the owner' : list.length + ' suggested changes are waiting for the owner' }),
+      el('div', { class: 'sub', text: S.owner ? 'These came through the message box. Nothing below is on a bid until you approve it.' : 'These came through the message box. They go onto the bid once Paul approves them.' })
+    ].concat(list.map(function (c) { return changeRow(c, true); })));
+  }
+  function changeBox(b) {
+    var list = changesFor(b.id);
+    if (!list.length) return null;
+    return el('div', { class: 'warn' }, [el('div', { style: 'font-weight:600;margin-bottom:4px', text: list.length === 1 ? 'A suggested change is waiting for the owner' : list.length + ' suggested changes are waiting for the owner' })].concat(list.map(function (c) { return changeRow(c, false); })));
+  }
   function pastCard() {
     var by = {}, order = [], none = 0;
     (S.past || []).forEach(function (p) { if (!p.contractor) { none++; return; } if (!by[p.contractor]) { by[p.contractor] = { name: p.contractor, jobs: [], likely: [] }; order.push(p.contractor); } (p.sure ? by[p.contractor].jobs : by[p.contractor].likely).push(p); });
@@ -935,7 +978,7 @@
     }
     var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Approved', sent.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
     var body;
-    if (S.tab === 'approve') body = paged('approve', waiting, approveCard, 'Nothing is waiting for approval.');
+    if (S.tab === 'approve') body = el('div', {}, [changesCard(), paged('approve', waiting, approveCard, 'Nothing is waiting for approval.')]);
     else if (S.tab === 'sent') body = paged('sent', sent, sentCard, 'No approved bids are waiting for an answer.');
     else if (S.tab === 'results') body = viewResults();
     else if (S.tab === 'contractors') body = viewContractors();
