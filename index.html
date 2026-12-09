@@ -220,6 +220,34 @@
       all.length ? el('details', {}, [el('summary', { text: all.length === 1 ? 'See the job' : 'See the ' + all.length + ' jobs' }), pastTable(all)]) : null
     ]);
   }
+  // What the documents themselves say: details.doc_check = { sqft_ok: true|false|null, sqft_note, extras_checked, extras: [{ name, where }], note }.
+  function docCheck(b) { var c = (b.details || {}).doc_check; return c && typeof c === 'object' ? c : null; }
+  function docExtras(b) { var c = docCheck(b); return c && Array.isArray(c.extras) ? c.extras.filter(function (x) { return x && String(x.name || '').trim(); }) : []; }
+  function docExtrasText(b) {
+    var c = docCheck(b), ex = docExtras(b);
+    if (!c || (!c.extras_checked && !ex.length)) return 'Not checked yet.';
+    if (!ex.length) return 'Nothing beyond the final clean.';
+    return ex.map(function (x) { return String(x.name).trim() + (x.where ? ' (' + String(x.where) + ')' : ''); }).join('; ') + '.';
+  }
+  function docBox(b) {
+    var c = docCheck(b), ex = docExtras(b);
+    if (!c) return el('div', { class: 'past' }, [el('span', { class: 'tag flag', text: 'Documents' }), ' Not double-checked against the documents yet.']);
+    var sq = c.sqft_ok === true ? el('span', { class: 'tag won', text: 'Sq ft confirmed' }) : el('span', { class: 'tag flag', text: c.sqft_ok === false ? 'Sq ft differs' : 'Sq ft not confirmed' });
+    var xt = ex.length ? el('span', { class: 'tag flag', text: 'Documents require extras' }) : c.extras_checked ? el('span', { class: 'tag new', text: 'No extras required' }) : el('span', { class: 'tag flag', text: 'Extras not checked' });
+    return el('div', { class: 'past' }, [
+      el('div', {}, [sq, ' ' + String(c.sqft_note || '')]),
+      el('div', { style: 'margin-top:4px' }, [xt, ' ' + (ex.length ? docExtrasText(b) : c.extras_checked ? 'The documents ask for nothing beyond the final clean.' : 'The specifications and notes have not been searched for required extras yet.')]),
+      c.note ? el('div', { class: 'sub', style: 'margin:4px 0 0', text: String(c.note) }) : null
+    ]);
+  }
+  // A price the office typed or stepped to is kept on the bid (details.office_price) without approving.
+  // It stops counting once Claude changes the recommended price, so a stale number never hides a re-price.
+  function officePrice(b) {
+    var d = b.details || {}, op = toNum(d.office_price);
+    if (op === null || b.status !== 'draft') return null;
+    var base = toNum(d.office_price_base), rec = toNum(b.recommended_bid);
+    return base === rec ? op : null;
+  }
   function cents(v) { if (v === null || v === undefined || !isFinite(v)) return '\u2014'; return (Math.round(v * 1000) / 10).toFixed(1) + '\u00A2 per sq ft'; }
   function addOns(b) {
     var a = (b.details || {}).add_ons;
@@ -390,7 +418,8 @@
   }
 
   function bidNumbers(b) {
-    var price = b.status === 'draft' ? b.recommended_bid : (b.submitted_bid !== null ? b.submitted_bid : b.recommended_bid);
+    var op = officePrice(b);
+    var price = b.status === 'draft' ? (op !== null ? op : b.recommended_bid) : (b.submitted_bid !== null ? b.submitted_bid : b.recommended_bid);
     var cost = b.est_cost;
     var profit = (price !== null && cost !== null) ? price - cost : b.est_profit;
     var pct = (profit !== null && price) ? Math.round(100 * profit / price) : null;
@@ -455,7 +484,7 @@
     var typed = S.price[b.id];
     var sqft = b.total_sqft ? Number(b.total_sqft) : 0;
     var extras = addOns(b);
-    var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: typed !== undefined ? typed : (n.price !== null && n.price !== undefined ? String(n.price) : ''), oninput: function () { S.price[b.id] = priceIn.value; recalc(); } });
+    var priceIn = el('input', { type: 'text', inputmode: 'decimal', value: typed !== undefined ? typed : (n.price !== null && n.price !== undefined ? String(n.price) : ''), oninput: function () { S.price[b.id] = priceIn.value; recalc(); queueSave(); }, onchange: function () { savePrice(); } });
     var bidV = el('div', { class: 'v' }), bidS = el('div', { class: 's' }), profV = el('div', { class: 'v' }), profS = el('div', { class: 's' });
     var rateV = el('div', { class: 'ratev' }), totV = el('b', {});
     var crewText = (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '');
@@ -475,8 +504,28 @@
       if (!sqft) return;
       var base = toNum(priceIn.value); if (base === null) base = 0;
       var next = Math.max(0, Math.round((base + dir * 0.01 * sqft) * 100) / 100);
-      priceIn.value = String(next); S.price[b.id] = priceIn.value; recalc();
+      priceIn.value = String(next); S.price[b.id] = priceIn.value; recalc(); queueSave();
     }
+    var saveTimer = null, savedNote = el('div', { class: 'sub', style: 'margin:6px 0 0' });
+    function showSaved() {
+      var op = officePrice(b);
+      savedNote.textContent = op !== null ? 'Your price of ' + money2(op) + ' is saved on this bid. Claude\u2019s price was ' + money2(b.recommended_bid) + '. It is not approved until you press Approve.' : '';
+    }
+    async function savePrice() {
+      clearTimeout(saveTimer);
+      var p = toNum(priceIn.value), rec = toNum(b.recommended_bid);
+      if (p === null || p <= 0) return;
+      var cur = officePrice(b);
+      if (cur === p || (cur === null && rec === p)) return;
+      var nd = Object.assign({}, b.details || {});
+      if (rec === p) { delete nd.office_price; delete nd.office_price_base; } else { nd.office_price = p; nd.office_price_base = rec; }
+      S.selfWrite = Date.now();
+      var r = await db.from('bids').update({ details: nd }).eq('id', b.id);
+      S.selfWrite = Date.now();
+      if (r.error) { fail(r.error); return; }
+      b.details = nd; delete S.price[b.id]; showSaved();
+    }
+    function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(savePrice, 900); }
     async function saveAddOns(redraw) {
       S.selfWrite = Date.now();
       var nd = Object.assign({}, b.details || {}, { add_ons: extras });
@@ -539,12 +588,13 @@
     var facts = [cname(b), cap(b.building_type), b.total_sqft ? num(b.total_sqft) + ' sq ft' : null, awayText(b.drive_time_hours), d.due ? 'Due ' + String(d.due) : null].filter(Boolean).join(' · ');
     var priceTable = Array.isArray(d.price_build) && d.price_build.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Item' }), el('th', { text: 'Math' }), el('th', { class: 'r', text: 'Amount' })])]), el('tbody', {}, d.price_build.map(function (p) { return el('tr', {}, [el('td', { text: String(p.item || '') }), el('td', { text: String(p.math || '') }), el('td', { class: 'r', text: money(p.amount) })]); }))]) : null;
     var takeTable = Array.isArray(d.takeoff) && d.takeoff.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Fact' }), el('th', { text: 'Value' }), el('th', { text: 'Page' }), el('th', { text: 'Exact?' })])]), el('tbody', {}, d.takeoff.map(function (t) { return el('tr', {}, [el('td', { text: String(t.fact || '') }), el('td', { text: String(t.value || '') }), el('td', { text: String(t.page || '') }), el('td', { text: t.exact === false ? 'Estimated' : 'Exact' })]); }))]) : null;
-    recalc();
+    recalc(); showSaved();
     return el('div', { class: 'card' }, [
       pill,
       el('h2', { text: b.project_name }),
       el('div', { class: 'sub', text: facts }),
       pastBox(b),
+      docBox(b),
       el('div', { class: 'nums' }, [
         el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Bid total' }), bidV, bidS]),
         el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Profit on the cleaning price' }), profV, profS])
@@ -561,6 +611,7 @@
       el('div', { class: 'tune' }, [
         el('h3', { text: 'Adjust the price' }),
         el('div', { class: 'row', style: 'margin-top:4px' }, [el('div', { class: 'f' }, [el('label', { text: 'Cleaning price' }), priceIn])]),
+        savedNote,
         sqft ? el('div', { class: 'step' }, [
           el('button', { class: 'b alt', text: '\u2212 1\u00A2', title: 'Lower the rate by one cent per sq ft', onclick: function () { stepRate(-1); } }),
           rateV,
@@ -634,6 +685,7 @@
           fact('Project', b.project_name),
           fact('Contractor', cname(b)),
           fact('Past work', pastText(pastFor(cname(b)))),
+          fact('Documents require', docExtrasText(b)),
           fact('Bid total', money2(c.price), true),
           fact('Cleaning price', inc.length ? money2(base) : null),
           fact('Add-ons', inc.length ? inc.map(function (a) { return a.name + ' ' + money2(a.amount); }).join(', ') : null),
