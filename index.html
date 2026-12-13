@@ -344,7 +344,7 @@
       if (r.error) say('err', 'Sign-in failed. Check the email and password. If this is your first time, choose "First time here".');
     }
     async function signUp() {
-      if (pass.value.length < 8) { say('err', 'Choose a password with at least 8 characters.'); return; }
+      if (pass.value.length < 6) { say('err', 'Choose a password with at least 6 characters.'); return; }
       var r = await db.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: window.location.origin } });
       if (r.error) { fail(r.error); return; }
       say('info', 'Check your email for a confirmation link and click it. If the page it opens does not load, that is fine: your email is still confirmed. Come back to this page and sign in.');
@@ -372,7 +372,7 @@
   function viewRecover() {
     var pass = el('input', { type: 'password', autocomplete: 'new-password' });
     async function save() {
-      if (pass.value.length < 8) { say('err', 'Choose a password with at least 8 characters.'); return; }
+      if (pass.value.length < 6) { say('err', 'Choose a password with at least 6 characters.'); return; }
       var r = await db.auth.updateUser({ password: pass.value });
       if (r.error) { fail(r.error); return; }
       S.recovering = false; S.msg = { kind: 'info', text: 'Password updated.' }; render();
