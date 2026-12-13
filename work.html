@@ -902,13 +902,22 @@
       });
       var rec = recs.reduce(function (t, x) { return t + Number(x.amount); }, 0);
       var driveH = trips.reduce(function (t, x) { return t + Number(x.drive_hours); }, 0), van = driveH * vanRate();
+      // Paid drive time. Paul's rule: the crew is not paid for the first hour out or the last hour back.
+      // Each day's paid hours, times the hourly cost of everyone who clocked in on this job that day.
+      var paidByDay = {}, driveDays = [], drivePay = 0;
+      trips.forEach(function (x) { var ph = x.paid_hours !== null && x.paid_hours !== undefined ? Number(x.paid_hours) : Math.max(0, Number(x.drive_hours) - 2); paidByDay[x.travel_date] = Math.max(paidByDay[x.travel_date] || 0, ph); });
+      Object.keys(paidByDay).sort().forEach(function (day) {
+        var who = {}; entries.forEach(function (e) { if (nyDate(new Date(e.clock_in_at)) === day) who[e.person_email] = true; });
+        var emails = Object.keys(who), c = paidByDay[day] * emails.reduce(function (t, m) { return t + rateOf(m); }, 0);
+        drivePay += c; driveDays.push({ day: day, paid: paidByDay[day], people: emails.length, cost: c });
+      });
       var bid = job ? bidFor(job) : null, jm = job ? S.jm[job.id] : null;
       var typed = jm ? numOrNull(jm.price) : null, bidPrice = bid ? Number(bid.submitted_bid || bid.recommended_bid || 0) || null : null;
-      var price = typed !== null ? typed : bidPrice, over = price !== null ? price * pct : 0, cost = labour + rec + van + over;
+      var price = typed !== null ? typed : bidPrice, over = price !== null ? price * pct : 0, cost = labour + drivePay + rec + van + over;
       var proj = null;
       if (bid && (bid.est_cost !== null || bid.est_profit !== null || bid.est_labor_hours !== null)) proj = { from: 'The bid expected', hours: numOrNull(bid.est_labor_hours), cost: numOrNull(bid.est_cost), profit: numOrNull(bid.est_profit) };
       else if (jm && numOrNull(jm.est_cost) !== null) proj = { from: 'Your projection', hours: numOrNull(jm.est_hours), cost: numOrNull(jm.est_cost), profit: numOrNull(jm.est_profit) };
-      return { job: job, name: job ? job.name : 'Shop / no job', status: job ? job.status : '', people: people, order: order, hours: hours, labour: labour, live: live, rec: rec, recs: recs, trips: trips, driveH: driveH, van: van, over: over, cost: cost, price: price, typed: typed, bidPrice: bidPrice, bid: bid, jm: jm, proj: proj, profit: price !== null ? price - cost : null };
+      return { job: job, name: job ? job.name : 'Shop / no job', status: job ? job.status : '', people: people, order: order, hours: hours, labour: labour, live: live, rec: rec, recs: recs, trips: trips, driveH: driveH, van: van, drivePay: drivePay, driveDays: driveDays, travel: van + drivePay, over: over, cost: cost, price: price, typed: typed, bidPrice: bidPrice, bid: bid, jm: jm, proj: proj, profit: price !== null ? price - cost : null };
     }
     S.jobs.forEach(function (j) {
       var en = S.allHours.filter(function (e) { return e.job_id === j.id; }), rc = S.receipts.filter(function (x) { return x.job_id === j.id; }), tr = S.travel.filter(function (x) { return x.job_id === j.id; });
@@ -925,9 +934,9 @@
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
   function downloadReport(rows) {
-    var lines = [['Job', 'Status', 'How we got it', 'Hours', 'Labor cost', 'Receipts', 'Van time (hours)', 'Van cost', 'Office share', 'Total cost', 'Price', 'Profit', 'Profit %', 'Projected hours', 'Projected cost', 'Projected profit']];
+    var lines = [['Job', 'Status', 'How we got it', 'Hours', 'Labor cost', 'Receipts', 'Van time (hours)', 'Van cost', 'Paid drive time', 'Office share', 'Total cost', 'Price', 'Profit', 'Profit %', 'Projected hours', 'Projected cost', 'Projected profit']];
     rows.forEach(function (r) {
-      lines.push([r.name, r.status ? STATUS[r.status][0] : '', r.bid ? 'Bid' : (r.jm ? sourceName(r.jm.source) : ''), hrs(r.hours), r.labour.toFixed(2), r.rec.toFixed(2), hrs(r.driveH), r.van.toFixed(2), r.over.toFixed(2), r.cost.toFixed(2), r.price !== null ? r.price.toFixed(2) : '', r.profit !== null ? r.profit.toFixed(2) : '', r.profit !== null ? pctText(r.profit, r.price) : '',
+      lines.push([r.name, r.status ? STATUS[r.status][0] : '', r.bid ? 'Bid' : (r.jm ? sourceName(r.jm.source) : ''), hrs(r.hours), r.labour.toFixed(2), r.rec.toFixed(2), hrs(r.driveH), r.van.toFixed(2), r.drivePay.toFixed(2), r.over.toFixed(2), r.cost.toFixed(2), r.price !== null ? r.price.toFixed(2) : '', r.profit !== null ? r.profit.toFixed(2) : '', r.profit !== null ? pctText(r.profit, r.price) : '',
         r.proj && r.proj.hours !== null ? r.proj.hours : '', r.proj && r.proj.cost !== null ? r.proj.cost : '', r.proj && r.proj.profit !== null ? r.proj.profit : '']);
     });
     saveBlob(lines, 'bluefox-job-costs-' + nyDate() + '.csv');
@@ -1046,6 +1055,8 @@
         el('tbody', {}, r.trips.map(function (x) { var v = S.vehicles.filter(function (z) { return z.id === x.vehicle_id; })[0]; return el('tr', {}, [el('td', { class: 'nw', text: dayLabel(x.travel_date) }), el('td', { text: v ? v.name : '' }), el('td', { class: 'r', text: hrs(Number(x.drive_hours)) }), el('td', { class: 'r', text: x.miles !== null && x.miles !== undefined ? String(Number(x.miles)) : '' }), el('td', { class: 'r', text: money2(Number(x.drive_hours) * vanRate()) }), el('td', {}, [el('button', { class: 'b no sm', text: 'Remove', onclick: function () { dropTrip(x); } })])]); }))
       ])]) : null,
       r.job && !r.trips.length ? el('div', { class: 'sub', style: 'margin:0', text: 'No van time recorded for this job.' }) : null,
+      r.job && r.trips.length ? el('div', { class: 'jobmeta' }, ['Paid drive time: ', el('b', { text: money2(r.drivePay) }), r.driveDays.length ? ' (' + r.driveDays.map(function (d) { return dayLabel(d.day) + ': ' + hrs(d.paid) + ' paid hours × ' + (d.people === 1 ? '1 person' : d.people + ' people'); }).join('; ') + ')' : '']) : null,
+      r.job && r.trips.length ? el('div', { class: 'sub', style: 'margin:2px 0 0', text: 'The crew is not paid for the first hour of the drive out or the last hour of the drive back. Paid hours count for everyone who clocked in on the job that day.' }) : null,
       r.job && addingTrip ? el('div', { class: 'formbox' }, [
         el('div', { class: 'row', style: 'margin-top:0' }, [el('div', { class: 'f' }, [el('label', { text: 'Day' }), tDate]), el('div', { class: 'f' }, [el('label', { text: 'Van' }), tVan]), el('div', { class: 'f' }, [el('label', { text: 'Hours driven (there and back)' }), tHours]), el('div', { class: 'f' }, [el('label', { text: 'Miles' }), tMiles])]),
         el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save van time', onclick: saveTrip }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])
@@ -1086,7 +1097,7 @@
     var all = reportData(), f = S.repFilter;
     var rows = all.filter(function (r) { return f === 'all' || (f === 'open' ? (r.status === 'scheduled' || r.status === 'in_progress') : r.status === 'done'); });
     var T = { hours: 0, labour: 0, rec: 0, van: 0, over: 0, cost: 0, price: 0, profit: 0, priced: 0, proj: 0, projN: 0 };
-    rows.forEach(function (r) { T.hours += r.hours; T.labour += r.labour; T.rec += r.rec; T.van += r.van; T.over += r.over; T.cost += r.cost; if (r.price !== null) { T.price += r.price; T.profit += r.profit; T.priced++; } if (r.proj && r.proj.profit !== null) { T.proj += r.proj.profit; T.projN++; } });
+    rows.forEach(function (r) { T.hours += r.hours; T.labour += r.labour; T.rec += r.rec; T.van += r.travel; T.over += r.over; T.cost += r.cost; if (r.price !== null) { T.price += r.price; T.profit += r.profit; T.priced++; } if (r.proj && r.proj.profit !== null) { T.proj += r.proj.profit; T.projN++; } });
     function fbtn(k, text) { return el('button', { class: 'b sm' + (f === k ? '' : ' alt'), text: text, onclick: function () { S.repFilter = k; render(); } }); }
     var defRate = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(Number(S.settings.default_hourly)) }), over = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(Number(S.settings.overhead_pct)) }), vanBox = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(vanRate()) });
     var people = S.team.filter(function (u) { return u.active; }), rateBoxes = people.map(function (u) { return { email: u.email, box: el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', placeholder: String(Number(S.settings.default_hourly)), 'aria-label': 'Cost per hour for ' + person(u.email), value: S.rates[u.email] !== undefined && S.rates[u.email] !== null ? String(Number(S.rates[u.email])) : '' }) }; });
@@ -1111,14 +1122,14 @@
     return el('div', {}, [
       el('div', { class: 'card' }, [
         el('h2', { text: 'Job costs and time' }),
-        el('div', { class: 'sub', text: 'Cost = time on the clock at each person’s hourly cost, plus receipts, plus van time, plus the office share of the price. Profit = price minus cost. On a job that is still open, cost and profit are only what has happened so far; the projected profit is the one to go by until it is finished.' }),
+        el('div', { class: 'sub', text: 'Cost = time on the clock at each person’s hourly cost, plus receipts, plus travel (the van and the crew’s paid drive time), plus the office share of the price. Profit = price minus cost. On a job that is still open, cost and profit are only what has happened so far; the projected profit is the one to go by until it is finished.' }),
         el('div', { class: 'row', style: 'margin:0 0 6px' }, [fbtn('all', 'All jobs'), fbtn('open', 'Open jobs'), fbtn('done', 'Finished jobs')]),
         rows.length ? el('div', { class: 'scroll' }, [el('table', {}, [
-          el('thead', {}, [el('tr', {}, [el('th', { text: 'Job' })].concat(['Hours', 'Labor', 'Receipts', 'Van', 'Office share', 'Total cost', 'Price', 'Profit', '', 'Projected profit'].map(function (h) { return el('th', { class: 'r', text: h }); })))]),
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Job' })].concat(['Hours', 'Labor', 'Receipts', 'Travel', 'Office share', 'Total cost', 'Price', 'Profit', '', 'Projected profit'].map(function (h) { return el('th', { class: 'r', text: h }); })))]),
           el('tbody', {}, rows.map(function (r) {
             return el('tr', {}, [
               el('td', {}, [r.name, r.status ? ' ' : null, r.status ? el('span', { class: 'tag ' + STATUS[r.status][1], text: STATUS[r.status][0] }) : null]),
-              el('td', { class: 'r nw', text: hrs(r.hours) }), el('td', { class: 'r nw', text: money2(r.labour) }), el('td', { class: 'r nw', text: money2(r.rec) }), el('td', { class: 'r nw', text: r.van ? money2(r.van) : '' }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.over) : '' }),
+              el('td', { class: 'r nw', text: hrs(r.hours) }), el('td', { class: 'r nw', text: money2(r.labour) }), el('td', { class: 'r nw', text: money2(r.rec) }), el('td', { class: 'r nw', text: r.travel ? money2(r.travel) : '' }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.over) : '' }),
               el('td', { class: 'r nw', text: money2(r.cost) }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.price) : 'not set' }),
               el('td', { class: 'r nw ' + (r.profit === null ? '' : r.profit >= 0 ? 'good' : 'bad'), text: r.profit !== null ? money2(r.profit) : '' }),
               el('td', { class: 'r nw', text: r.profit !== null ? pctText(r.profit, r.price) : '' }),
@@ -1172,10 +1183,11 @@
     S.receipts.forEach(function (x) { if (x.spent_on >= P.from && x.spent_on <= P.to) d.rec += Number(x.amount); });
     S.travel.forEach(function (x) { if (x.travel_date >= P.from && x.travel_date <= P.to) { d.driveH += Number(x.drive_hours); } });
     d.van = d.driveH * vanRate();
+    d.drivePay = 0; all.forEach(function (r) { r.driveDays.forEach(function (x) { if (x.day >= P.from && x.day <= P.to) d.drivePay += x.cost; }); });
     d.office = d.revenue * pct;
     var upTo = P.to > t ? t : P.to; // overhead only up to today, so a period still running is not charged for days that have not happened
     S.overhead.forEach(function (o) { var v = upTo >= P.from ? overheadIn(o, P.from, upTo) : 0; if (v) { d.ohead += v; d.cats[o.category] = (d.cats[o.category] || 0) + v; } });
-    d.jobCosts = d.labour + d.rec + d.van + d.office;
+    d.jobCosts = d.labour + d.drivePay + d.rec + d.van + d.office;
     d.net = d.revenue - d.jobCosts - d.ohead;
     d.running = P.to > t && P.from <= t;
     return d;
@@ -1186,7 +1198,7 @@
     function numCard(l, v, s, cls) { return el('div', { class: 'stat' }, [el('div', { class: 'l', text: l }), el('div', { class: 'v ' + (cls || ''), text: v }), s ? el('div', { class: 's', text: s }) : null]); }
     function vs(now, was) { if (!was && !now) return ''; var x = now - was; return (x >= 0 ? 'up ' : 'down ') + money2(Math.abs(x)) + ' on the one before'; }
     function download() {
-      var L = [['Bluefox business totals', P.label], ['From', P.from], ['To', P.to], [], ['Money in (jobs finished)', d.revenue.toFixed(2)], ['Labor', d.labour.toFixed(2)], ['Receipts', d.rec.toFixed(2)], ['Van time', d.van.toFixed(2)], ['Office share', d.office.toFixed(2)], ['Overhead', d.ohead.toFixed(2)], ['Profit', d.net.toFixed(2)], ['Hours on the clock', hrs(d.hours)], ['Jobs finished', String(d.fin.length)], [], ['Job finished', 'Price', 'Cost', 'Profit', 'Projected profit']];
+      var L = [['Bluefox business totals', P.label], ['From', P.from], ['To', P.to], [], ['Money in (jobs finished)', d.revenue.toFixed(2)], ['Labor', d.labour.toFixed(2)], ['Receipts', d.rec.toFixed(2)], ['Van time', d.van.toFixed(2)], ['Paid drive time', d.drivePay.toFixed(2)], ['Office share', d.office.toFixed(2)], ['Overhead', d.ohead.toFixed(2)], ['Profit', d.net.toFixed(2)], ['Hours on the clock', hrs(d.hours)], ['Jobs finished', String(d.fin.length)], [], ['Job finished', 'Price', 'Cost', 'Profit', 'Projected profit']];
       d.fin.forEach(function (r) { L.push([r.name, r.price !== null ? r.price.toFixed(2) : '', r.cost.toFixed(2), r.profit !== null ? r.profit.toFixed(2) : '', r.proj && r.proj.profit !== null ? r.proj.profit : '']); });
       saveBlob(L, 'bluefox-totals-' + P.from + '-to-' + P.to + '.csv');
     }
@@ -1210,6 +1222,7 @@
           line('Labor: ' + hrs(d.hours) + ' hours', '−' + money2(d.labour)),
           line('Receipts', '−' + money2(d.rec)),
           line('Van time: ' + hrs(d.driveH) + ' hours driven', '−' + money2(d.van)),
+          line('Paid drive time', '−' + money2(d.drivePay), null, 'The first hour out and the last hour back are not paid.'),
           line('Office share (' + Number(S.settings.overhead_pct) + '% of money in)', '−' + money2(d.office)),
           line('Left after job costs', money2(d.revenue - d.jobCosts), 'tot')
         ].concat(Object.keys(d.cats).sort().map(function (c) { return line('Overhead: ' + c, '−' + money2(d.cats[c])); })).concat([

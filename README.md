@@ -43,3 +43,7 @@ All the numbers behind it (hourly costs, prices, projections, overhead, van log,
 ## Look and feel
 
 All mg pages share one house style with Sales OS: IBM Plex Sans (Condensed for headings and big numbers), brand navy `#0b2a6f`, one blue `#1556d6` for actions. On a computer the jobs page has a sidebar; on a phone it has a top bar and a tab bar along the bottom, with the rest under More.
+
+**Paid drive time.** The owner's rule: the crew is not paid for the first hour of the drive out or the last hour of the drive back. Reports cost travel as the vehicle (hours driven at the van rate) plus paid drive time (each day's paid hours, times the hourly cost of everyone who clocked in on the job that day). `job_travel.paid_hours` holds the exact figure when Fleet Chaser supplies it; otherwise it is hours driven minus 2.
+
+**Jobs with each contractor.** The bids page counts the October 2026 "Jobs done" list plus every job on the Jobs page since, so each bid card and the Contractors tab show how many jobs Bluefox has had with that company.
