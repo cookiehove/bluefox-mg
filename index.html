@@ -54,6 +54,7 @@
   button.b.ok { background:var(--good); border-color:var(--good); }
   button.b.no { background:#fff; color:var(--bad); border-color:var(--bad); }
   button.link { background:none; border:none; color:#fff; text-decoration:underline; cursor:pointer; font:inherit; padding:0; }
+  header a.link { color:#fff; text-decoration:underline; }
   .msg { padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:15px; }
   .msg.err { background:#fdecea; border:1px solid #f1b0ab; color:#7a1c16; }
   .msg.info { background:#e8f1fb; border:1px solid #b5cdea; color:#12355b; }
@@ -326,8 +327,12 @@
   document.addEventListener('focusout', function () { setTimeout(function () { if (S.pending && !busy()) loadAll(); }, 700); });
 
   async function checkAllowed() {
-    var r = await db.from('allowed_users').select('email');
-    S.allowed = !r.error && r.data && r.data.length > 0;
+    var r = await db.from('allowed_users').select('email, role, active');
+    var meMail = String((S.session && S.session.user && S.session.user.email) || '').toLowerCase();
+    var mine = (!r.error && r.data ? r.data : []).filter(function (u) { return String(u.email || '').toLowerCase() === meMail && u.active !== false; })[0];
+    // Managers and crew use the jobs and crew page. Bids and prices are for the owner and the office only.
+    if (mine && mine.role !== 'owner' && mine.role !== 'office') { window.location.replace('work.html'); return; }
+    S.allowed = !!mine;
     if (S.allowed) { await loadAll(); startLive(); } else render();
   }
 
@@ -1073,7 +1078,7 @@
     var signedIn = !!S.session;
     app.appendChild(el('header', {}, [
       el('h1', { text: 'Bluefox MG' }),
-      signedIn ? el('div', { class: 'who' }, [S.allowed ? el('span', { id: 'livedot', class: 'live' + (S.live ? ' on' : ''), text: S.live ? 'Live' : 'Not live', title: 'When this says Live, changes show up on their own.' }) : null, el('span', { text: S.session.user.email }), el('button', { class: 'link', text: 'Sign out', onclick: function () { db.auth.signOut(); } })]) : null
+      signedIn ? el('div', { class: 'who' }, [S.allowed ? el('span', { id: 'livedot', class: 'live' + (S.live ? ' on' : ''), text: S.live ? 'Live' : 'Not live', title: 'When this says Live, changes show up on their own.' }) : null, S.allowed ? el('a', { class: 'link', href: 'work.html', text: 'Jobs & crew' }) : null, el('span', { text: S.session.user.email }), el('button', { class: 'link', text: 'Sign out', onclick: function () { db.auth.signOut(); } })]) : null
     ]));
     if (S.recovering) { app.appendChild(viewRecover()); return; }
     if (!signedIn) { app.appendChild(viewLogin()); return; }

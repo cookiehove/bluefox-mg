@@ -9,3 +9,13 @@ The page at mg.bluefoxcleaningsolutions.com, where Bluefox approves bids, record
 ## The combined app
 
 `app/` is the Bluefox app at mg.bluefoxcleaningsolutions.com/app/. It is a frame with a switch at the top that shows Sales OS (os.bluefoxcleaningsolutions.com) or MG. It holds no data and no sign-in of its own; each page inside it still asks for its own login.
+
+## Jobs, schedule and time clock
+
+`work.html` is the jobs and crew page. Who sees what depends on the person's role in the team list:
+
+- **Crew**: today's job, clock in and out with a photo, the schedule, their own hours.
+- **Manager**: the same, plus who is on the clock, jobs, the schedule and everyone's hours (read only).
+- **Office and owner**: all of that, plus fixing hours and the bids page. Only the owner adds or switches off people.
+
+Signing in happens on the main page (`index.html`), which sends managers and crew on to `work.html`. Bids, prices and pricing rules can only be read by office and owner logins; that is enforced in the database, not just on the page. Clock times are stamped by the database and clock photos sit in a private store.

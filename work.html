@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Bluefox MG: jobs and crew</title>
+<meta name="theme-color" content="#12355b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bluefox MG">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+  :root { --navy:#12355b; --ink:#1c2733; --muted:#5b6b7c; --line:#d9e0e7; --bg:#f4f6f9; --card:#ffffff; --accent:#d9661f; --good:#1e7a46; --bad:#b3261e; --warn-bg:#fff4e5; --warn-line:#f0b46a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); font-size:16px; line-height:1.45; -webkit-text-size-adjust:100%; }
+  header { background:var(--navy); color:#fff; padding:12px 20px; display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; font-weight:600; letter-spacing:.2px; }
+  header .who { font-size:14px; opacity:.95; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header a.link, button.link { background:none; border:none; color:#fff; text-decoration:underline; cursor:pointer; font:inherit; padding:0; }
+  main { max-width:1040px; margin:0 auto; padding:16px 14px 70px; }
+  nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px; }
+  nav button { background:#fff; border:1px solid var(--line); color:var(--ink); padding:10px 14px; border-radius:8px; font-size:15px; cursor:pointer; white-space:nowrap; }
+  nav button.on { background:var(--navy); border-color:var(--navy); color:#fff; }
+  nav button .n { display:inline-block; min-width:22px; margin-left:6px; padding:0 6px; border-radius:11px; background:var(--accent); color:#fff; font-size:13px; text-align:center; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  .card h2 { margin:0 0 2px; font-size:19px; }
+  .card h3 { font-size:16px; margin:0 0 6px; }
+  .sub { color:var(--muted); font-size:14px; margin-bottom:10px; }
+  .good { color:var(--good); } .bad { color:var(--bad); }
+  .warn { background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:8px; padding:10px 12px; margin:10px 0; font-size:15px; }
+  .scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:6px; }
+  th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:13px; color:var(--muted); font-weight:600; white-space:nowrap; }
+  td.r, th.r { text-align:right; }
+  td.nw { white-space:nowrap; }
+  tr.tot td { font-weight:600; border-bottom:none; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:3px; }
+  input, select, textarea { font:inherit; padding:9px 10px; border:1px solid #b9c4cf; border-radius:8px; background:#fff; color:var(--ink); width:100%; }
+  textarea { min-height:70px; }
+  .f { flex:1 1 160px; }
+  .f.w { flex:2 1 300px; }
+  button.b, label.b { font:inherit; display:inline-block; padding:10px 16px; border-radius:8px; border:1px solid var(--navy); background:var(--navy); color:#fff; cursor:pointer; margin:0; text-align:center; }
+  button.b.alt, label.b.alt { background:#fff; color:var(--navy); }
+  button.b.ok { background:var(--good); border-color:var(--good); }
+  button.b.no { background:#fff; color:var(--bad); border-color:var(--bad); }
+  button.b.sm { padding:5px 10px; font-size:14px; }
+  button.b[disabled] { opacity:.5; cursor:default; }
+  button.linkbtn { background:none; border:none; color:var(--navy); text-decoration:underline; cursor:pointer; font:inherit; padding:2px 0; }
+  a { color:var(--navy); }
+  .msg { padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:15px; }
+  .msg.err { background:#fdecea; border:1px solid #f1b0ab; color:#7a1c16; }
+  .msg.info { background:#e8f1fb; border:1px solid #b5cdea; color:#12355b; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .tag.ok { background:#e3f4ea; color:var(--good); }
+  .tag.stop { background:#fdecea; color:var(--bad); }
+  .tag.flag { background:var(--warn-bg); color:#8a4b00; border:1px solid var(--warn-line); }
+  .tag.new { background:#eef2f6; color:#4a5a6a; }
+  .empty { color:var(--muted); padding:22px; text-align:center; }
+  .live { font-size:12px; padding:2px 9px; border-radius:10px; background:#5b6b7c; color:#fff; }
+  .live.on { background:var(--good); }
+  #pending { position:sticky; top:8px; z-index:5; }
+  .pager { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 12px; flex-wrap:wrap; }
+  .pager .where { font-weight:600; font-size:16px; }
+  .pager button[disabled] { opacity:.35; cursor:default; }
+  .tick { display:flex; align-items:center; gap:10px; font-size:16px; color:var(--ink); margin:8px 0 0; cursor:pointer; }
+  .tick input { width:22px; height:22px; flex:none; }
+  .vh { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; }
+
+  /* the clock */
+  .clock { text-align:center; padding:22px 16px; }
+  .clock .state { display:inline-block; padding:4px 14px; border-radius:14px; font-weight:600; font-size:14px; margin-bottom:8px; }
+  .clock .state.in { background:#e3f4ea; color:var(--good); }
+  .clock .state.out { background:#eef2f6; color:#4a5a6a; }
+  .clock .jobname { font-size:21px; font-weight:600; }
+  .clock .since { color:var(--muted); font-size:15px; }
+  .clock .timer { font-size:34px; font-weight:600; margin:6px 0 4px; font-variant-numeric:tabular-nums; }
+  .clock .pick { max-width:420px; margin:6px auto 0; text-align:left; }
+  .clock .big { display:block; width:100%; max-width:420px; margin:14px auto 0; padding:18px 16px; font-size:21px; font-weight:600; border-radius:12px; }
+  .clock .big.in { background:var(--good); border-color:var(--good); }
+  .clock .big.out { background:var(--bad); border-color:var(--bad); }
+  .clock .hint { color:var(--muted); font-size:14px; margin-top:8px; }
+  .clock img.shot { display:block; max-width:100%; max-height:300px; margin:10px auto 0; border-radius:10px; border:1px solid var(--line); }
+  .clock .acts { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:12px; }
+  .clock .note { max-width:420px; margin:12px auto 0; text-align:left; }
+
+  .shift { border-top:1px solid var(--line); padding:10px 0 4px; }
+  .shift:first-of-type { border-top:none; }
+  .shift .jn { font-weight:600; font-size:17px; }
+  .shift .nt { background:#fafbfc; border-left:3px solid var(--line); padding:4px 10px; margin-top:6px; font-size:15px; white-space:pre-wrap; }
+  .day { padding:12px 14px; }
+  .day.today { border-color:var(--navy); box-shadow:0 0 0 1px var(--navy); }
+  .day h3 { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .day .none { color:var(--muted); font-size:14px; }
+  .sjob { padding:6px 0; border-top:1px dashed var(--line); }
+  .sjob .jn { font-weight:600; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; background:#eef2f6; border-radius:14px; padding:3px 10px; font-size:14px; }
+  .chip.me { background:#dbe8f7; font-weight:600; }
+  .chip button { background:none; border:none; cursor:pointer; color:var(--bad); font-size:16px; line-height:1; padding:0 2px; }
+  .formbox { border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:10px; background:#fafbfc; }
+  .jobmeta { font-size:15px; margin-top:4px; }
+  .over { position:fixed; inset:0; z-index:50; background:rgba(13,27,51,.8); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:16px; gap:12px; }
+  .over img { max-width:100%; max-height:80vh; border-radius:8px; background:#fff; }
+  .over .cap { color:#fff; font-size:15px; text-align:center; }
+  details.fold { margin:6px 0 14px; }
+  details.fold > summary { cursor:pointer; color:var(--navy); font-weight:600; font-size:15px; padding:6px 0; }
+
+  @media (max-width:640px) {
+    header { padding:10px 14px; }
+    header h1 { font-size:18px; }
+    main { padding:12px 10px 70px; }
+    nav { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:4px; }
+    .card { padding:14px 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function () {
+  var SUPABASE_URL = 'https://vxpuyrsbcqmkobrdbjfx.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_fVxLGXN2nZtCNwUcFfucyA_cwW2fbnY';
+  var TZ = 'America/New_York'; // Bluefox works on Charlotte time, whatever the phone is set to.
+  var app = document.getElementById('app');
+  if (!window.supabase) {
+    app.textContent = 'This page could not load. Check your internet connection and refresh.';
+    return;
+  }
+  var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    attrs = attrs || {};
+    Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), v);
+      else if (k === 'value') n.value = v;
+      else if (k === 'checked') n.checked = v;
+      else n.setAttribute(k, v);
+    });
+    (kids || []).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return n;
+  }
+  function msgBox() { return el('div', { id: 'msgbox', class: 'msg ' + (S.msg ? S.msg.kind : 'info'), style: S.msg ? null : 'display:none', text: S.msg ? S.msg.text : '' }); }
+  function say(kind, text) {
+    S.msg = text ? { kind: kind, text: text } : null;
+    var box = document.getElementById('msgbox');
+    if (!box) { render(); return; }
+    box.className = 'msg ' + (S.msg ? S.msg.kind : 'info');
+    box.textContent = S.msg ? S.msg.text : '';
+    box.style.display = S.msg ? '' : 'none';
+    if (S.msg) box.scrollIntoView({ block: 'nearest' });
+  }
+  function fail(error) { say('err', 'That did not work: ' + (error && error.message ? error.message : 'unknown error')); }
+  function money(v) { if (v === null || v === undefined || v === '') return ''; return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }); }
+
+  // ---- dates and times, always in Charlotte time ----
+  function parts(d) {
+    var o = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+    if (o.hour === '24') o.hour = '00';
+    return o;
+  }
+  function nyDate(d) { var o = parts(d || new Date()); return o.year + '-' + o.month + '-' + o.day; }
+  function nyHM(d) { var o = parts(d); return o.hour + ':' + o.minute; }
+  function offMin(d) { var o = parts(d); return (Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour, +o.minute, +o.second) - Math.floor(d.getTime() / 1000) * 1000) / 60000; }
+  // The moment a Charlotte date and clock time happens.
+  function nyInstant(ds, hm) {
+    var g = new Date(ds + 'T' + (hm || '00:00') + ':00Z');
+    var d = new Date(g.getTime() - offMin(g) * 60000);
+    return new Date(g.getTime() - offMin(d) * 60000);
+  }
+  function addDays(ds, n) { var d = new Date(ds + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function monday(ds) { var w = new Date(ds + 'T12:00:00Z').getUTCDay(); return addDays(ds, w === 0 ? -6 : 1 - w); }
+  function dayLabel(ds, long) { return new Date(ds + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: long ? 'long' : 'short', month: 'short', day: 'numeric' }); }
+  function timeLabel(iso) { return new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }); }
+  function startLabel(t) { if (!t) return ''; var h = +t.slice(0, 2), m = t.slice(3, 5); return (h % 12 || 12) + ':' + m + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+  function hoursOf(e) { var out = e.clock_out_at ? new Date(e.clock_out_at) : new Date(); return Math.max(0, (out - new Date(e.clock_in_at)) / 3600000); }
+  function hrs(x) { return (Math.round(x * 100) / 100).toFixed(2); }
+  function dur(x) { var m = Math.round(x * 60); return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min'; }
+
+  // ---- who and what ----
+  function role() { return S.me ? S.me.role : null; }
+  function isOwner() { return role() === 'owner'; }
+  function isOffice() { return role() === 'owner' || role() === 'office'; }
+  function isLead() { return isOffice() || role() === 'manager'; }
+  var ROLE = { owner: 'Owner', office: 'Office', manager: 'Manager', crew: 'Crew' };
+  function person(email) {
+    for (var i = 0; i < S.team.length; i++) if (S.team[i].email === email) return S.team[i].full_name || email.split('@')[0];
+    return String(email || '').split('@')[0];
+  }
+  function jobById(id) { for (var i = 0; i < S.jobs.length; i++) if (S.jobs[i].id === id) return S.jobs[i]; return null; }
+  function jobName(id) { if (!id) return 'Shop / no job'; var j = jobById(id); return j ? j.name : 'Job'; }
+  function openJobs() { return S.jobs.filter(function (j) { return j.status === 'scheduled' || j.status === 'in_progress'; }); }
+  function mapLink(addr) { return el('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addr), target: '_blank', rel: 'noopener', text: addr }); }
+  function pinLink(lat, lng) {
+    if (lat === null || lat === undefined) return el('span', { class: 'tag flag', text: 'No location' });
+    return el('a', { href: 'https://www.google.com/maps?q=' + lat + ',' + lng, target: '_blank', rel: 'noopener', text: 'Map' });
+  }
+  function photoBtn(path, label, caption) {
+    if (!path) return el('span', { class: 'tag flag', text: 'No photo' });
+    return el('button', { class: 'linkbtn', text: label, onclick: function () { showPhoto(path, caption); } });
+  }
+  async function showPhoto(path, caption) {
+    var r = await db.storage.from('clock-photos').createSignedUrl(path, 600);
+    if (r.error || !r.data) { say('err', 'That photo could not be opened.'); return; }
+    S.viewer = { url: r.data.signedUrl, caption: caption || '' };
+    render();
+  }
+
+  // ---- loading ----
+  var TEAM_COLS = 'email, full_name, role, active, phone';
+  async function loadMe() {
+    var r = await db.from('allowed_users').select(TEAM_COLS).order('full_name');
+    S.team = r.error ? [] : (r.data || []);
+    var mail = String(S.session.user.email || '').toLowerCase();
+    S.me = S.team.filter(function (u) { return u.email === mail && u.active; })[0] || null;
+    S.ready = true;
+    if (!S.me) { render(); return; }
+    if (!S.tab) S.tab = isOffice() ? 'board' : 'today';
+    await loadAll();
+    startLive();
+  }
+  function weekStart(off) { return addDays(monday(nyDate()), 7 * off); }
+  async function loadAll() {
+    S.pending = false;
+    var t = nyDate(), dayStart = nyInstant(t).toISOString(), lastMon = weekStart(-1), ws = weekStart(S.weekOff), ts = weekStart(S.timesOff);
+    var q = [
+      db.from('allowed_users').select(TEAM_COLS).order('full_name'),
+      db.from('jobs').select('*').order('created_at', { ascending: false }),
+      db.from('shifts').select('*').gte('work_date', t).lte('work_date', addDays(t, 14)).order('work_date').order('start_time'),
+      db.from('shifts').select('*').gte('work_date', ws).lte('work_date', addDays(ws, 6)).order('start_time'),
+      db.from('time_entries').select('*').eq('person_email', S.me.email).gte('clock_in_at', nyInstant(lastMon).toISOString()).order('clock_in_at', { ascending: false }),
+      db.from('time_entries').select('*').eq('person_email', S.me.email).is('clock_out_at', null).limit(1)
+    ];
+    if (isLead()) {
+      q.push(db.from('time_entries').select('*').or('clock_out_at.is.null,clock_in_at.gte."' + dayStart + '"').order('clock_in_at'));
+      q.push(db.from('time_entries').select('job_id, clock_in_at, clock_out_at').not('job_id', 'is', null).limit(5000));
+      q.push(db.from('time_entries').select('*').gte('clock_in_at', nyInstant(ts).toISOString()).lt('clock_in_at', nyInstant(addDays(ts, 7)).toISOString()).order('clock_in_at'));
+    }
+    if (isOffice()) q.push(db.from('bids').select('id, project_name, job_address, status, recommended_bid, submitted_bid, est_labor_hours, contractors(name)').in('status', ['won', 'submitted']));
+    var r = await Promise.all(q);
+    for (var i = 0; i < r.length; i++) if (r[i].error) { fail(r[i].error); return; }
+    S.team = r[0].data || [];
+    var mail = S.me.email;
+    S.me = S.team.filter(function (u) { return u.email === mail && u.active; })[0] || null;
+    if (!S.me) { render(); return; }
+    S.jobs = r[1].data || []; S.shifts = r[2].data || []; S.weekShifts = r[3].data || []; S.myEntries = r[4].data || []; S.open = (r[5].data || [])[0] || null;
+    if (isLead()) { S.dayEntries = r[6].data || []; S.hoursRows = r[7].data || []; S.timesEntries = r[8].data || []; }
+    if (isOffice()) S.bids = r[9].data || [];
+    S.selfWrite = Date.now();
+    render();
+  }
+
+  // Live updates: when anyone clocks in, changes the schedule or a job, reload without a manual refresh.
+  var liveCh = null, liveTimer = null;
+  function busy() {
+    var a = document.activeElement;
+    var typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox';
+    return !!typing || !!S.form || !!S.clock || !!S.viewer;
+  }
+  function onRemote() {
+    if (Date.now() - S.selfWrite < 1500) return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(function () { if (busy()) { S.pending = true; var p = document.getElementById('pending'); if (p) p.style.display = ''; } else loadAll(); }, 400);
+  }
+  function startLive() {
+    if (liveCh || typeof db.channel !== 'function') return;
+    liveCh = db.channel('work-live');
+    ['jobs', 'shifts', 'time_entries'].forEach(function (t) { liveCh.on('postgres_changes', { event: '*', schema: 'public', table: t }, onRemote); });
+    liveCh.subscribe(function (status) { S.live = status === 'SUBSCRIBED'; var d = document.getElementById('livedot'); if (d) { d.className = 'live' + (S.live ? ' on' : ''); d.textContent = S.live ? 'Live' : 'Not live'; } });
+  }
+  function stopLive() { if (liveCh) { try { db.removeChannel(liveCh); } catch (e) {} liveCh = null; } S.live = false; }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && S.me && !busy()) loadAll(); });
+
+  // ---- the clock ----
+  function getPos() {
+    return new Promise(function (res) {
+      if (!navigator.geolocation) { res(null); return; }
+      var done = false, t = setTimeout(function () { if (!done) { done = true; res(null); } }, 9000);
+      function end(v) { if (done) return; done = true; clearTimeout(t); res(v); }
+      try {
+        navigator.geolocation.getCurrentPosition(function (p) { end({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }); }, function () { end(null); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+      } catch (e) { end(null); }
+    });
+  }
+  // Phone photos are several megabytes. Shrink to a clear but small picture before sending.
+  function shrink(file) {
+    return new Promise(function (res) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        try {
+          var k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob(function (b) { URL.revokeObjectURL(url); res(b || null); }, 'image/jpeg', 0.72);
+        } catch (e) { URL.revokeObjectURL(url); res(null); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); res(null); };
+      img.src = url;
+    });
+  }
+  async function uploadPhoto(kind, file) {
+    var blob = await shrink(file);
+    if (!blob) { if (/^image\/(jpeg|png|webp)$/.test(file.type) && file.size < 4000000) blob = file; else return { error: 'photo' }; }
+    var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+    var path = S.session.user.id + '/' + nyDate() + '/' + kind + '-' + Date.now() + '.' + ext;
+    try {
+      var r = await db.storage.from('clock-photos').upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false });
+      if (r.error) return { error: r.error.message };
+    } catch (e) { return { error: 'upload' }; }
+    return { path: path };
+  }
+  function endClock() { if (S.clock && S.clock.url) { try { URL.revokeObjectURL(S.clock.url); } catch (e) {} } S.clock = null; }
+  function gotPhoto(kind, file) {
+    endClock();
+    S.clock = { kind: kind, file: file, url: URL.createObjectURL(file), posP: getPos(), busy: false, err: null, offerSkip: false };
+    S.msg = null;
+    render();
+  }
+  async function doClock(skipPhoto) {
+    var c = S.clock;
+    if (!c || c.busy) return;
+    var noteBox = document.getElementById('clocknote');
+    if (noteBox) S.clockNote = noteBox.value;
+    c.busy = true; c.err = null; render();
+    var path = null;
+    if (!skipPhoto) {
+      var up = await uploadPhoto(c.kind, c.file);
+      if (up.error) {
+        c.busy = false; c.offerSkip = true;
+        c.err = 'The photo did not go through. Check your signal and try again. If it still will not send, you can clock ' + c.kind + ' without it and the office will see there is no photo.';
+        render(); return;
+      }
+      path = up.path;
+    }
+    var pos = await c.posP;
+    var args = { p_photo: path, p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null, p_acc: pos ? pos.acc : null };
+    var r;
+    if (c.kind === 'in') { args.p_job = S.clockJob || null; r = await db.rpc('clock_in', args); }
+    else { args.p_note = S.clockNote || null; r = await db.rpc('clock_out', args); }
+    if (r.error) { c.busy = false; c.err = r.error.message || 'That did not work. Try again.'; render(); return; }
+    var kind = c.kind, row = r.data;
+    endClock(); S.clockNote = ''; S.selfWrite = Date.now();
+    S.msg = { kind: 'info', text: kind === 'in' ? 'You are clocked in at ' + timeLabel(row.clock_in_at) + '.' : 'You are clocked out at ' + timeLabel(row.clock_out_at) + '. Time on the clock: ' + dur(hoursOf(row)) + '.' };
+    await loadAll();
+  }
+  function cameraLabel(kind, text, cls) {
+    var input = el('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'vh', onchange: function () { if (input.files && input.files[0]) gotPhoto(kind, input.files[0]); } });
+    return el('label', { class: cls }, [text, input]);
+  }
+  function clockCard() {
+    var open = S.open, kind = open ? 'out' : 'in', c = S.clock && S.clock.kind === kind ? S.clock : null, kids = [];
+    if (open) {
+      var since = nyDate(new Date(open.clock_in_at)) === nyDate() ? '' : ' on ' + dayLabel(nyDate(new Date(open.clock_in_at)));
+      kids.push(el('div', { class: 'state in', text: 'Clocked in' }));
+      kids.push(el('div', { class: 'jobname', text: jobName(open.job_id) }));
+      kids.push(el('div', { class: 'since', text: 'Since ' + timeLabel(open.clock_in_at) + since }));
+      kids.push(el('div', { class: 'timer', id: 'ticker', text: dur(hoursOf(open)) }));
+    } else {
+      kids.push(el('div', { class: 'state out', text: 'Not clocked in' }));
+      var t = nyDate(), mine = S.shifts.filter(function (s) { return s.work_date === t && s.person_email === S.me.email; }).map(function (s) { return s.job_id; });
+      var jobs = openJobs().slice().sort(function (a, b) { return (mine.indexOf(b.id) >= 0) - (mine.indexOf(a.id) >= 0); });
+      if (S.clockJob === undefined || (S.clockJob && !jobs.some(function (j) { return j.id === S.clockJob; }))) S.clockJob = mine.length && jobs.length && mine.indexOf(jobs[0].id) >= 0 ? jobs[0].id : '';
+      var sel = el('select', { id: 'clockjob', onchange: function () { S.clockJob = sel.value; } },
+        jobs.map(function (j) { return el('option', { value: j.id, text: (mine.indexOf(j.id) >= 0 ? 'Today: ' : '') + j.name }); }).concat([el('option', { value: '', text: 'Shop / no job' })]));
+      sel.value = S.clockJob;
+      if (c && c.busy) sel.disabled = true;
+      kids.push(el('div', { class: 'pick' }, [el('label', { for: 'clockjob', text: 'Which job are you working?' }), sel]));
+    }
+    if (!c) {
+      kids.push(cameraLabel(kind, open ? 'Clock out' : 'Clock in', 'b big ' + kind));
+      kids.push(el('div', { class: 'hint', text: 'This opens your camera. Take a photo, then confirm.' }));
+    } else {
+      kids.push(el('img', { class: 'shot', src: c.url, alt: 'The photo you just took' }));
+      if (kind === 'out') kids.push(el('div', { class: 'note' }, [el('label', { for: 'clocknote', text: 'Anything the office should know? (optional)' }), el('textarea', { id: 'clocknote', value: S.clockNote, disabled: c.busy ? 'disabled' : null })]));
+      if (c.err) kids.push(el('div', { class: 'msg err', style: 'margin:12px auto 0;max-width:420px;text-align:left', text: c.err }));
+      kids.push(el('button', { class: 'b big ' + kind, disabled: c.busy ? 'disabled' : null, text: c.busy ? 'Saving…' : (kind === 'in' ? 'Confirm clock in' : 'Confirm clock out'), onclick: function () { doClock(false); } }));
+      if (!c.busy) kids.push(el('div', { class: 'acts' }, [
+        cameraLabel(kind, 'Retake photo', 'b alt'),
+        el('button', { class: 'b alt', text: 'Cancel', onclick: function () { endClock(); render(); } }),
+        c.offerSkip ? el('button', { class: 'b no', text: 'Clock ' + kind + ' without the photo', onclick: function () { doClock(true); } }) : null
+      ]));
+    }
+    return el('div', { class: 'card clock' }, kids);
+  }
+  setInterval(function () { var n = document.getElementById('ticker'); if (n && S.open) n.textContent = dur(hoursOf(S.open)); }, 20000);
+
+  // ---- My day ----
+  function shiftBlock(s) {
+    var j = jobById(s.job_id) || {};
+    var mates = S.shifts.filter(function (x) { return x.job_id === s.job_id && x.work_date === s.work_date && x.person_email !== S.me.email; }).map(function (x) { return person(x.person_email); });
+    return el('div', { class: 'shift' }, [
+      el('div', { class: 'jn', text: j.name || 'Job' }),
+      j.contractor_name ? el('div', { class: 'sub', style: 'margin:0', text: 'For ' + j.contractor_name }) : null,
+      s.start_time ? el('div', { text: 'Start: ' + startLabel(s.start_time) }) : null,
+      j.address ? el('div', {}, [mapLink(j.address)]) : null,
+      mates.length ? el('div', { text: 'With: ' + mates.join(', ') }) : null,
+      s.note ? el('div', { class: 'nt', text: s.note }) : null,
+      j.notes ? el('div', { class: 'nt', text: j.notes }) : null
+    ]);
+  }
+  function viewToday() {
+    var t = nyDate(), mine = S.shifts.filter(function (s) { return s.person_email === S.me.email; });
+    var now = mine.filter(function (s) { return s.work_date === t; }), next = mine.filter(function (s) { return s.work_date > t; });
+    return el('div', {}, [
+      clockCard(),
+      el('div', { class: 'card' }, [el('h2', { text: 'Today, ' + dayLabel(t, true) }), now.length ? null : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nothing is scheduled for you today.' })].concat(now.map(shiftBlock))),
+      el('div', { class: 'card' }, [el('h2', { text: 'Coming up' }), next.length ? null : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nothing is scheduled for you in the next two weeks yet.' }),
+        next.length ? el('table', {}, [el('tbody', {}, next.map(function (s) { return el('tr', {}, [el('td', { class: 'nw', text: dayLabel(s.work_date) }), el('td', { text: jobName(s.job_id) }), el('td', { class: 'nw', text: startLabel(s.start_time) })]); }))]) : null])
+    ]);
+  }
+
+  // ---- Crew today (leads) ----
+  function viewBoard() {
+    var t = nyDate(), open = S.dayEntries.filter(function (e) { return !e.clock_out_at; }), closed = S.dayEntries.filter(function (e) { return e.clock_out_at; });
+    var todays = S.shifts.filter(function (s) { return s.work_date === t; });
+    function stateOf(email, jobId) {
+      if (open.some(function (e) { return e.person_email === email; })) return el('span', { class: 'tag ok', text: 'On the clock' });
+      if (closed.some(function (e) { return e.person_email === email; })) return el('span', { class: 'tag new', text: 'Clocked out' });
+      return el('span', { class: 'tag flag', text: 'Not clocked in' });
+    }
+    var byJob = {}, order = [];
+    todays.forEach(function (s) { if (!byJob[s.job_id]) { byJob[s.job_id] = []; order.push(s.job_id); } byJob[s.job_id].push(s); });
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'On the clock now (' + open.length + ')' }),
+        open.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, ['Who', 'Job', 'Since', 'So far', 'Photo', 'Where'].map(function (h) { return el('th', { text: h }); }))]),
+          el('tbody', {}, open.map(function (e) {
+            var old = nyDate(new Date(e.clock_in_at)) !== t;
+            return el('tr', {}, [
+              el('td', { text: person(e.person_email) }), el('td', { text: jobName(e.job_id) }),
+              el('td', { class: 'nw' }, [timeLabel(e.clock_in_at), old ? ' ' : null, old ? el('span', { class: 'tag stop', text: 'since ' + dayLabel(nyDate(new Date(e.clock_in_at))) }) : null]),
+              el('td', { class: 'nw', text: dur(hoursOf(e)) }),
+              el('td', {}, [photoBtn(e.clock_in_photo, 'See photo', person(e.person_email) + ', clock in ' + timeLabel(e.clock_in_at))]),
+              el('td', {}, [pinLink(e.clock_in_lat, e.clock_in_lng)])
+            ]);
+          }))
+        ])]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nobody is clocked in right now.' })
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Scheduled today, ' + dayLabel(t, true) }),
+        order.length ? null : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nobody is on the schedule today. Add people on the Schedule tab.' })
+      ].concat(order.map(function (id) {
+        return el('div', { class: 'sjob' }, [el('div', { class: 'jn', text: jobName(id) }), el('div', { class: 'chips' }, byJob[id].map(function (s) {
+          return el('span', { class: 'chip' }, [person(s.person_email) + (s.start_time ? ' · ' + startLabel(s.start_time) : ''), stateOf(s.person_email, id)]);
+        }))]);
+      }))),
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Finished today (' + closed.length + ')' }),
+        closed.length ? el('div', { class: 'scroll' }, [entryTable(closed, { who: true, date: false, fix: false })]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nobody has clocked out yet today.' })
+      ])
+    ]);
+  }
+
+  // ---- Schedule ----
+  function shiftForm(ds) {
+    var jobs = openJobs();
+    if (!jobs.length) return el('div', { class: 'formbox' }, [el('div', { text: 'There are no open jobs yet. Add one on the Jobs tab first.' }), el('div', { class: 'row' }, [el('button', { class: 'b alt', text: 'Close', onclick: function () { S.form = null; render(); } })])]);
+    var job = el('select', {}, jobs.map(function (j) { return el('option', { value: j.id, text: j.name }); }));
+    var boxes = S.team.filter(function (u) { return u.active; }).map(function (u) { var cb = el('input', { type: 'checkbox' }); return { email: u.email, cb: cb, node: el('label', { class: 'tick' }, [cb, el('span', { text: person(u.email) + ' (' + ROLE[u.role] + ')' })]) }; });
+    var start = el('input', { type: 'time' }), until = el('input', { type: 'date', min: ds, max: addDays(ds, 30), value: ds }), note = el('input', { type: 'text', placeholder: 'Optional' });
+    async function save() {
+      var emails = boxes.filter(function (b) { return b.cb.checked; }).map(function (b) { return b.email; });
+      if (!emails.length) { say('err', 'Tick at least one person.'); return; }
+      var last = until.value && until.value >= ds ? until.value : ds, rows = [];
+      for (var d = ds, n = 0; d <= last && n < 31; d = addDays(d, 1), n++) emails.forEach(function (m) { rows.push({ job_id: job.value, person_email: m, work_date: d, start_time: start.value || null, note: note.value.trim() || null }); });
+      var r = await db.from('shifts').upsert(rows, { onConflict: 'job_id,person_email,work_date' });
+      if (r.error) { fail(r.error); return; }
+      S.form = null; S.msg = null; await loadAll();
+    }
+    return el('div', { class: 'formbox' }, [
+      el('div', { class: 'row', style: 'margin-top:0' }, [el('div', { class: 'f w' }, [el('label', { text: 'Job' }), job]), el('div', { class: 'f' }, [el('label', { text: 'Start time (optional)' }), start])]),
+      el('div', { style: 'margin-top:10px' }, [el('label', { text: 'Who' })].concat(boxes.map(function (b) { return b.node; }))),
+      el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Same crew every day through' }), until]), el('div', { class: 'f w' }, [el('label', { text: 'Note for the crew' }), note])]),
+      el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save', onclick: save }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])
+    ]);
+  }
+  function viewSchedule() {
+    var start = weekStart(S.weekOff), t = nyDate(), days = [];
+    for (var i = 0; i < 7; i++) days.push(addDays(start, i));
+    function go(n) { S.weekOff = n; S.form = null; loadAll(); }
+    async function drop(s) {
+      var r = await db.from('shifts').delete().eq('id', s.id);
+      if (r.error) { fail(r.error); return; }
+      await loadAll();
+    }
+    var out = [el('div', { class: 'pager' }, [
+      el('button', { class: 'b alt', text: '‹ Earlier', onclick: function () { go(S.weekOff - 1); } }),
+      el('span', { class: 'where' }, ['Week of ' + dayLabel(start), S.weekOff !== 0 ? ' ' : null, S.weekOff !== 0 ? el('button', { class: 'linkbtn', text: 'Back to this week', onclick: function () { go(0); } }) : null]),
+      el('button', { class: 'b alt', text: 'Later ›', onclick: function () { go(S.weekOff + 1); } })
+    ])];
+    days.forEach(function (ds) {
+      var list = S.weekShifts.filter(function (s) { return s.work_date === ds; }), byJob = {}, order = [];
+      list.forEach(function (s) { if (!byJob[s.job_id]) { byJob[s.job_id] = []; order.push(s.job_id); } byJob[s.job_id].push(s); });
+      var adding = S.form && S.form.type === 'shift' && S.form.date === ds;
+      out.push(el('div', { class: 'card day' + (ds === t ? ' today' : '') }, [
+        el('h3', {}, [el('span', { text: dayLabel(ds, true) + (ds === t ? ' (today)' : '') }), isLead() && !adding ? el('button', { class: 'b alt sm', text: 'Add people', onclick: function () { S.form = { type: 'shift', date: ds }; S.msg = null; render(); } }) : null]),
+        order.length ? null : el('div', { class: 'none', text: 'Nobody scheduled.' })
+      ].concat(order.map(function (id) {
+        var st = byJob[id][0].start_time;
+        return el('div', { class: 'sjob' }, [
+          el('div', { class: 'jn', text: jobName(id) + (st ? ' · ' + startLabel(st) : '') }),
+          el('div', { class: 'chips' }, byJob[id].map(function (s) {
+            return el('span', { class: 'chip' + (s.person_email === S.me.email ? ' me' : '') }, [person(s.person_email), isLead() ? el('button', { title: 'Take ' + person(s.person_email) + ' off this day', 'aria-label': 'Take ' + person(s.person_email) + ' off this day', text: '×', onclick: function () { drop(s); } }) : null]);
+          })),
+          byJob[id][0].note ? el('div', { class: 'sub', style: 'margin:4px 0 0', text: byJob[id][0].note }) : null
+        ]);
+      })).concat([adding ? shiftForm(ds) : null])));
+    });
+    return el('div', {}, out);
+  }
+
+  // ---- Jobs (leads) ----
+  var STATUS = { scheduled: ['Not started', 'new'], in_progress: ['In progress', 'ok'], done: ['Done', 'new'], cancelled: ['Cancelled', 'stop'] };
+  function jobHours(id) { var h = 0; S.hoursRows.forEach(function (e) { if (e.job_id === id) h += hoursOf(e); }); return h; }
+  function bidFor(j) { for (var i = 0; i < S.bids.length; i++) if (S.bids[i].id === j.bid_id) return S.bids[i]; return null; }
+  function jobForm(j) {
+    var isNew = !j; j = j || {};
+    var name = el('input', { type: 'text', value: j.name || '' }), con = el('input', { type: 'text', value: j.contractor_name || '' }), addr = el('input', { type: 'text', value: j.address || '' });
+    var sd = el('input', { type: 'date', value: j.start_date || '' }), ed = el('input', { type: 'date', value: j.end_date || '' }), notes = el('textarea', { value: j.notes || '' });
+    var bidSel = null;
+    if (isNew && isOffice()) {
+      var taken = {}; S.jobs.forEach(function (x) { if (x.bid_id) taken[x.bid_id] = true; });
+      var free = S.bids.filter(function (b) { return !taken[b.id]; });
+      if (free.length) {
+        bidSel = el('select', { onchange: function () {
+          var b = free.filter(function (x) { return x.id === bidSel.value; })[0];
+          if (b) { name.value = b.project_name || ''; addr.value = b.job_address || ''; con.value = b.contractors && b.contractors.name ? b.contractors.name : ''; }
+        } }, [el('option', { value: '', text: 'No, type it in' })].concat(free.map(function (b) { return el('option', { value: b.id, text: (b.project_name || 'Bid') + (b.status === 'won' ? ' (won)' : ' (sent, not marked won yet)') }); })));
+      }
+    }
+    async function save() {
+      if (!name.value.trim()) { say('err', 'Give the job a name.'); return; }
+      var row = { name: name.value.trim(), contractor_name: con.value.trim() || null, address: addr.value.trim() || null, start_date: sd.value || null, end_date: ed.value || null, notes: notes.value.trim() || null };
+      var r;
+      if (isNew) { if (bidSel && bidSel.value) row.bid_id = bidSel.value; r = await db.from('jobs').insert(row); }
+      else r = await db.from('jobs').update(row).eq('id', j.id);
+      if (r.error) { fail(r.error); return; }
+      S.form = null; S.msg = null; await loadAll();
+    }
+    return el('div', { class: 'formbox' }, [
+      bidSel ? el('div', {}, [el('label', { text: 'Start from a bid?' }), bidSel]) : null,
+      el('div', { class: 'row', style: bidSel ? null : 'margin-top:0' }, [el('div', { class: 'f w' }, [el('label', { text: 'Job name' }), name]), el('div', { class: 'f' }, [el('label', { text: 'Contractor' }), con])]),
+      el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'Address' }), addr]), el('div', { class: 'f' }, [el('label', { text: 'First day' }), sd]), el('div', { class: 'f' }, [el('label', { text: 'Last day' }), ed])]),
+      el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'Notes the crew will see (gate codes, parking, who to ask for)' }), notes])]),
+      el('div', { class: 'row' }, [el('button', { class: 'b', text: isNew ? 'Add job' : 'Save', onclick: save }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])
+    ]);
+  }
+  function jobCard(j) {
+    if (S.form && S.form.type === 'job' && S.form.id === j.id) return el('div', { class: 'card' }, [el('h2', { text: 'Change ' + j.name }), jobForm(j)]);
+    async function setStatus(s) { var r = await db.from('jobs').update({ status: s }).eq('id', j.id); if (r.error) { fail(r.error); return; } await loadAll(); }
+    var st = STATUS[j.status], h = jobHours(j.id), b = isOffice() ? bidFor(j) : null, live = j.status === 'scheduled' || j.status === 'in_progress';
+    var dates = j.start_date ? dayLabel(j.start_date) + (j.end_date && j.end_date !== j.start_date ? ' to ' + dayLabel(j.end_date) : '') : null;
+    var est = b && b.est_labor_hours ? Number(b.est_labor_hours) : null;
+    return el('div', { class: 'card' }, [
+      el('h2', {}, [j.name + ' ', el('span', { class: 'tag ' + st[1], text: st[0] })]),
+      j.contractor_name ? el('div', { class: 'sub', style: 'margin:0', text: 'For ' + j.contractor_name }) : null,
+      j.address ? el('div', { class: 'jobmeta' }, [mapLink(j.address)]) : null,
+      dates ? el('div', { class: 'jobmeta', text: 'Dates: ' + dates }) : null,
+      el('div', { class: 'jobmeta' }, ['Hours on the clock: ', el('b', { text: hrs(h) }), est ? ' of about ' + hrs(est) + ' in the bid' : null, est && h > est ? ' ' : null, est && h > est ? el('span', { class: 'tag flag', text: 'Over the bid hours' }) : null]),
+      b ? el('div', { class: 'jobmeta', text: 'Bid price: ' + money(b.submitted_bid || b.recommended_bid) + (b.status === 'won' ? '' : ' (not marked won yet)') }) : null,
+      j.notes ? el('div', { class: 'shift' }, [el('div', { class: 'nt', style: 'margin-top:0', text: j.notes })]) : null,
+      el('div', { class: 'row' }, [
+        el('button', { class: 'b alt sm', text: 'Change', onclick: function () { S.form = { type: 'job', id: j.id }; S.msg = null; render(); } }),
+        live ? el('button', { class: 'b ok sm', text: 'Mark done', onclick: function () { setStatus('done'); } }) : null,
+        live ? el('button', { class: 'b no sm', text: 'Cancel job', onclick: function () { setStatus('cancelled'); } }) : null,
+        !live ? el('button', { class: 'b alt sm', text: 'Reopen', onclick: function () { setStatus(h > 0 ? 'in_progress' : 'scheduled'); } }) : null
+      ])
+    ]);
+  }
+  function viewJobs() {
+    var live = S.jobs.filter(function (j) { return j.status === 'scheduled' || j.status === 'in_progress'; }), past = S.jobs.filter(function (j) { return j.status === 'done' || j.status === 'cancelled'; });
+    var adding = S.form && S.form.type === 'job' && S.form.id === null;
+    return el('div', {}, [
+      adding ? el('div', { class: 'card' }, [el('h2', { text: 'Add a job' }), jobForm(null)]) : el('div', { style: 'margin-bottom:14px' }, [el('button', { class: 'b', text: 'Add a job', onclick: function () { S.form = { type: 'job', id: null }; S.msg = null; render(); } }), el('span', { class: 'sub', style: 'margin-left:10px', text: 'A bid marked won also shows up here on its own.' })]),
+      live.length ? null : el('div', { class: 'card empty', text: 'No open jobs yet.' })
+    ].concat(live.map(jobCard)).concat([
+      past.length ? el('details', { class: 'fold' }, [el('summary', { text: 'Done and cancelled jobs (' + past.length + ')' })].concat(past.map(jobCard))) : null
+    ]));
+  }
+
+  // ---- Hours ----
+  function flags(e) {
+    var f = [];
+    if (!e.clock_out_at) f.push(el('span', { class: 'tag ok', text: 'On the clock' }));
+    if (e.edited_at) f.push(el('span', { class: 'tag flag', title: (e.edit_note || '') + ' (' + person(e.edited_by) + ')', text: 'Changed by ' + person(e.edited_by) }));
+    return f;
+  }
+  function entryTable(list, o) {
+    var head = (o.who ? ['Who'] : []).concat(o.date ? ['Day'] : []).concat(['Job', 'In', 'Out', 'Hours', 'Photos', 'Where', 'Notes']).concat(o.fix ? [''] : []);
+    var total = 0;
+    var rows = list.map(function (e) {
+      var h = hoursOf(e); total += h;
+      var who = person(e.person_email);
+      var manual = e.edited_at && !e.clock_in_photo && e.clock_in_lat === null;
+      return el('tr', {}, [
+        o.who ? el('td', { text: who }) : null,
+        o.date ? el('td', { class: 'nw', text: dayLabel(nyDate(new Date(e.clock_in_at))) }) : null,
+        el('td', { text: jobName(e.job_id) }),
+        el('td', { class: 'nw', text: timeLabel(e.clock_in_at) }),
+        el('td', { class: 'nw', text: e.clock_out_at ? timeLabel(e.clock_out_at) + (nyDate(new Date(e.clock_out_at)) !== nyDate(new Date(e.clock_in_at)) ? ' (' + dayLabel(nyDate(new Date(e.clock_out_at))) + ')' : '') : '' }),
+        el('td', { class: 'r nw', text: hrs(h) }),
+        el('td', { class: 'nw' }, manual ? [el('span', { class: 'tag new', text: 'Typed in' })] : [photoBtn(e.clock_in_photo, 'In', who + ', clock in ' + timeLabel(e.clock_in_at)), e.clock_out_at ? ' · ' : null, e.clock_out_at ? photoBtn(e.clock_out_photo, 'Out', who + ', clock out ' + timeLabel(e.clock_out_at)) : null]),
+        el('td', { class: 'nw' }, manual ? [] : [pinLink(e.clock_in_lat, e.clock_in_lng), e.clock_out_at && e.clock_out_lat !== null ? ' · ' : null, e.clock_out_at && e.clock_out_lat !== null ? pinLink(e.clock_out_lat, e.clock_out_lng) : null]),
+        el('td', {}, flags(e).concat([e.note ? el('div', { text: e.note }) : null, e.edit_note ? el('div', { class: 'sub', style: 'margin:0', text: 'Why: ' + e.edit_note }) : null])),
+        o.fix ? el('td', {}, [el('button', { class: 'b alt sm', text: 'Fix', onclick: function () { S.form = { type: 'fix', id: e.id }; S.msg = null; render(); } })]) : null
+      ]);
+    });
+    if (o.total) rows.push(el('tr', { class: 'tot' }, [el('td', { colspan: String((o.who ? 1 : 0) + (o.date ? 1 : 0) + 3), text: 'Total' }), el('td', { class: 'r', text: hrs(total) }), el('td', { colspan: String(3 + (o.fix ? 1 : 0)) })]));
+    return el('table', {}, [el('thead', {}, [el('tr', {}, head.map(function (h) { return el('th', { class: h === 'Hours' ? 'r' : null, text: h }); }))]), el('tbody', {}, rows)]);
+  }
+  function jobSelect(cur) {
+    var ids = {}; openJobs().forEach(function (j) { ids[j.id] = true; }); if (cur) ids[cur] = true;
+    var s = el('select', {}, [el('option', { value: '', text: 'Shop / no job' })].concat(S.jobs.filter(function (j) { return ids[j.id]; }).map(function (j) { return el('option', { value: j.id, text: j.name }); })));
+    s.value = cur || '';
+    return s;
+  }
+  function fixForm(e) {
+    var inD = new Date(e.clock_in_at), outD = e.clock_out_at ? new Date(e.clock_out_at) : null;
+    var d1 = el('input', { type: 'date', value: nyDate(inD) }), t1 = el('input', { type: 'time', value: nyHM(inD) });
+    var d2 = el('input', { type: 'date', value: outD ? nyDate(outD) : '' }), t2 = el('input', { type: 'time', value: outD ? nyHM(outD) : '' });
+    var job = jobSelect(e.job_id), why = el('input', { type: 'text', placeholder: 'For example: forgot to clock out' });
+    async function save() {
+      if (!d1.value || !t1.value) { say('err', 'Fill in the clock-in day and time.'); return; }
+      if ((d2.value && !t2.value) || (!d2.value && t2.value)) { say('err', 'Fill in both the clock-out day and time, or leave both empty if they are still working.'); return; }
+      if (!why.value.trim()) { say('err', 'Say why the hours are being changed.'); return; }
+      var r = await db.rpc('fix_time_entry', { p_id: e.id, p_in: nyInstant(d1.value, t1.value).toISOString(), p_out: d2.value ? nyInstant(d2.value, t2.value).toISOString() : null, p_job: job.value || null, p_reason: why.value.trim() });
+      if (r.error) { fail(r.error); return; }
+      S.form = null; S.msg = null; await loadAll();
+    }
+    return el('div', { class: 'formbox' }, [
+      el('h3', { text: 'Fix hours for ' + person(e.person_email) }),
+      el('div', { class: 'row', style: 'margin-top:0' }, [el('div', { class: 'f' }, [el('label', { text: 'Clock-in day' }), d1]), el('div', { class: 'f' }, [el('label', { text: 'Clock-in time' }), t1]), el('div', { class: 'f' }, [el('label', { text: 'Clock-out day' }), d2]), el('div', { class: 'f' }, [el('label', { text: 'Clock-out time' }), t2])]),
+      el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Job' }), job]), el('div', { class: 'f w' }, [el('label', { text: 'Why is this being changed?' }), why])]),
+      el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save the fix', onclick: save }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])
+    ]);
+  }
+  function addHoursForm() {
+    var who = el('select', {}, S.team.filter(function (u) { return u.active; }).map(function (u) { return el('option', { value: u.email, text: person(u.email) }); }));
+    var d = el('input', { type: 'date', value: nyDate() }), t1 = el('input', { type: 'time' }), t2 = el('input', { type: 'time' });
+    var job = jobSelect(null), why = el('input', { type: 'text', placeholder: 'For example: phone was dead' });
+    async function save() {
+      if (!d.value || !t1.value || !t2.value) { say('err', 'Fill in the day, the start time and the end time.'); return; }
+      if (!why.value.trim()) { say('err', 'Say why the hours are being added by hand.'); return; }
+      var a = nyInstant(d.value, t1.value), b = nyInstant(t2.value > t1.value ? d.value : addDays(d.value, 1), t2.value);
+      var r = await db.rpc('add_time_entry', { p_email: who.value, p_job: job.value || null, p_in: a.toISOString(), p_out: b.toISOString(), p_reason: why.value.trim() });
+      if (r.error) { fail(r.error); return; }
+      S.form = null; S.msg = null; await loadAll();
+    }
+    return el('div', { class: 'card' }, [
+      el('h2', { text: 'Add hours by hand' }),
+      el('div', { class: 'sub', text: 'For when someone could not clock in. These show as "Typed in", with your name and the reason.' }),
+      el('div', { class: 'row', style: 'margin-top:0' }, [el('div', { class: 'f' }, [el('label', { text: 'Who' }), who]), el('div', { class: 'f' }, [el('label', { text: 'Job' }), job]), el('div', { class: 'f' }, [el('label', { text: 'Day' }), d])]),
+      el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Started' }), t1]), el('div', { class: 'f' }, [el('label', { text: 'Finished' }), t2]), el('div', { class: 'f w' }, [el('label', { text: 'Why?' }), why])]),
+      el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Add the hours', onclick: save }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])
+    ]);
+  }
+  function csvCell(v) { v = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  function downloadWeek(start) {
+    var lines = [['Name', 'Email', 'Day', 'Job', 'Clock in', 'Clock out', 'Hours', 'In photo', 'Out photo', 'Changed by', 'Why changed', 'Note']];
+    S.timesEntries.forEach(function (e) {
+      lines.push([person(e.person_email), e.person_email, nyDate(new Date(e.clock_in_at)), jobName(e.job_id), timeLabel(e.clock_in_at), e.clock_out_at ? timeLabel(e.clock_out_at) : 'still on the clock', hrs(hoursOf(e)), e.clock_in_photo ? 'yes' : 'no', e.clock_out_photo ? 'yes' : 'no', e.edited_by || '', e.edit_note || '', e.note || '']);
+    });
+    var blob = new Blob([lines.map(function (l) { return l.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv' });
+    var a = el('a', { href: URL.createObjectURL(blob), download: 'bluefox-hours-week-of-' + start + '.csv' });
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function viewMyHours() {
+    var thisMon = weekStart(0), lastMon = weekStart(-1);
+    function wk(from, title) {
+      var list = S.myEntries.filter(function (e) { var d = nyDate(new Date(e.clock_in_at)); return d >= from && d < addDays(from, 7); }).slice().reverse();
+      return el('div', { class: 'card' }, [el('h2', { text: title }), list.length ? el('div', { class: 'scroll' }, [entryTable(list, { who: false, date: true, fix: false, total: true })]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'No hours.' })]);
+    }
+    return el('div', {}, [wk(thisMon, 'This week'), wk(lastMon, 'Last week'), el('div', { class: 'sub', text: 'If something here is wrong, tell the office. Only the office can change hours.' })]);
+  }
+  function viewTimes() {
+    if (!isLead()) return viewMyHours();
+    var start = weekStart(S.timesOff), list = S.timesEntries, per = {}, order = [];
+    function go(n) { S.timesOff = n; S.form = null; loadAll(); }
+    list.forEach(function (e) { if (!per[e.person_email]) { per[e.person_email] = { h: 0, days: {}, rows: [], noPhoto: 0 }; order.push(e.person_email); } var p = per[e.person_email]; p.h += hoursOf(e); p.days[nyDate(new Date(e.clock_in_at))] = true; p.rows.push(e); if (!e.edited_at && (!e.clock_in_photo || (e.clock_out_at && !e.clock_out_photo))) p.noPhoto++; });
+    order.sort(function (a, b) { return person(a).localeCompare(person(b)); });
+    var total = 0; order.forEach(function (m) { total += per[m].h; });
+    var fixing = S.form && S.form.type === 'fix' ? list.filter(function (e) { return e.id === S.form.id; })[0] : null;
+    return el('div', {}, [
+      el('div', { class: 'pager' }, [
+        el('button', { class: 'b alt', text: '‹ Earlier', onclick: function () { go(S.timesOff - 1); } }),
+        el('span', { class: 'where' }, ['Week of ' + dayLabel(start) + ' to ' + dayLabel(addDays(start, 6)), S.timesOff !== 0 ? ' ' : null, S.timesOff !== 0 ? el('button', { class: 'linkbtn', text: 'Back to this week', onclick: function () { go(0); } }) : null]),
+        el('button', { class: 'b alt', text: 'Later ›', disabled: S.timesOff >= 0 ? 'disabled' : null, onclick: function () { go(S.timesOff + 1); } })
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Hours this week' }),
+        order.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Who' }), el('th', { class: 'r', text: 'Days' }), el('th', { class: 'r', text: 'Hours' }), el('th', { text: '' })])]),
+          el('tbody', {}, order.map(function (m) { var p = per[m]; return el('tr', {}, [el('td', { text: person(m) }), el('td', { class: 'r', text: String(Object.keys(p.days).length) }), el('td', { class: 'r', text: hrs(p.h) }), el('td', {}, [p.noPhoto ? el('span', { class: 'tag flag', text: p.noPhoto + ' without a photo' }) : null])]); })
+            .concat([el('tr', { class: 'tot' }, [el('td', { text: 'Everyone' }), el('td', {}), el('td', { class: 'r', text: hrs(total) }), el('td', {})])]))
+        ])]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nobody clocked in this week.' }),
+        el('div', { class: 'row' }, [
+          order.length ? el('button', { class: 'b alt', text: 'Download this week', onclick: function () { downloadWeek(start); } }) : null,
+          isOffice() && !(S.form && S.form.type === 'add') ? el('button', { class: 'b alt', text: 'Add hours by hand', onclick: function () { S.form = { type: 'add' }; S.msg = null; render(); } }) : null
+        ])
+      ]),
+      S.form && S.form.type === 'add' ? addHoursForm() : null
+    ].concat(order.map(function (m) {
+      var mine = fixing && fixing.person_email === m;
+      return el('div', { class: 'card' }, [el('h2', { text: person(m) }), el('div', { class: 'scroll' }, [entryTable(per[m].rows, { who: false, date: true, fix: isOffice(), total: true })]), mine ? fixForm(fixing) : null]);
+    })));
+  }
+
+  // ---- People ----
+  function viewPeople() {
+    var list = S.team.filter(function (u) { return u.active || S.showOff; }), off = S.team.filter(function (u) { return !u.active; }).length;
+    async function change(u, patch) {
+      var r = await db.from('allowed_users').update(patch).eq('email', u.email);
+      if (r.error) { fail(r.error); return; }
+      await loadAll();
+    }
+    var name = el('input', { type: 'text' }), email = el('input', { type: 'email', autocomplete: 'off' }), phone = el('input', { type: 'tel' });
+    var rsel = el('select', {}, [['crew', 'Crew: clock in and out, sees the schedule'], ['manager', 'Manager: also runs jobs and the schedule'], ['office', 'Office: also sees bids and fixes hours']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    async function add() {
+      var m = email.value.trim().toLowerCase();
+      if (!name.value.trim() || !/^\S+@\S+\.\S+$/.test(m)) { say('err', 'Fill in a name and a full email address.'); return; }
+      if (S.team.some(function (u) { return u.email === m; })) { say('err', 'That email is already on the list.'); return; }
+      var r = await db.from('allowed_users').insert({ email: m, full_name: name.value.trim(), role: rsel.value, phone: phone.value.trim() || null });
+      if (r.error) { fail(r.error); return; }
+      S.msg = { kind: 'info', text: name.value.trim() + ' is added. Tell them to open mg.bluefoxcleaningsolutions.com, choose "First time here: create my password", use ' + m + ', and click the link in the email they get.' };
+      await loadAll();
+    }
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'People' }),
+        el('div', { class: 'sub', text: isOwner() ? 'Everyone who can sign in. Switching someone off stops their login and keeps their hours on record.' : 'Everyone who can sign in. Only Paul can add or change people.' }),
+        el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, ['Name', 'Email', 'Can do', 'Phone', ''].map(function (h) { return el('th', { text: h }); }))]),
+          el('tbody', {}, list.map(function (u) {
+            var self = u.email === S.me.email, canEdit = isOwner() && !self && u.role !== 'owner';
+            var rs = null;
+            if (canEdit && u.active) { rs = el('select', { style: 'width:auto', 'aria-label': 'What ' + person(u.email) + ' can do', onchange: function () { change(u, { role: rs.value }); } }, ['crew', 'manager', 'office'].map(function (r) { return el('option', { value: r, text: ROLE[r] }); })); rs.value = u.role; }
+            return el('tr', {}, [
+              el('td', {}, [u.full_name || '', !u.active ? ' ' : null, !u.active ? el('span', { class: 'tag stop', text: 'Switched off' }) : null]),
+              el('td', { text: u.email }),
+              el('td', {}, [rs || ROLE[u.role]]),
+              el('td', { text: u.phone || '' }),
+              el('td', {}, [canEdit ? el('button', { class: 'b alt sm', text: u.active ? 'Switch off' : 'Switch back on', onclick: function () { change(u, { active: !u.active }); } }) : null])
+            ]);
+          }))
+        ])]),
+        off ? el('div', { style: 'margin-top:8px' }, [el('button', { class: 'linkbtn', text: S.showOff ? 'Hide switched-off people' : 'Show switched-off people (' + off + ')', onclick: function () { S.showOff = !S.showOff; render(); } })]) : null
+      ]),
+      isOwner() ? el('div', { class: 'card' }, [
+        el('h2', { text: 'Add a person' }),
+        el('div', { class: 'row', style: 'margin-top:6px' }, [el('div', { class: 'f' }, [el('label', { text: 'Name' }), name]), el('div', { class: 'f w' }, [el('label', { text: 'Email they will sign in with' }), email])]),
+        el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'What they can do' }), rsel]), el('div', { class: 'f' }, [el('label', { text: 'Phone (optional)' }), phone])]),
+        el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Add person', onclick: add })])
+      ]) : null
+    ]);
+  }
+
+  // ---- frame ----
+  function viewMain() {
+    var tabs;
+    if (isOffice()) tabs = [['board', 'Crew today'], ['jobs', 'Jobs'], ['schedule', 'Schedule'], ['times', 'Timesheets'], ['people', 'People'], ['today', 'My clock']];
+    else if (isLead()) tabs = [['today', 'My day'], ['board', 'Crew today'], ['schedule', 'Schedule'], ['jobs', 'Jobs'], ['times', 'Timesheets']];
+    else tabs = [['today', 'My day'], ['schedule', 'Schedule'], ['times', 'My hours']];
+    if (!tabs.some(function (t) { return t[0] === S.tab; })) S.tab = tabs[0][0];
+    var onClock = isLead() ? S.dayEntries.filter(function (e) { return !e.clock_out_at; }).length : 0;
+    var body = S.tab === 'today' ? viewToday() : S.tab === 'board' ? viewBoard() : S.tab === 'schedule' ? viewSchedule() : S.tab === 'jobs' ? viewJobs() : S.tab === 'times' ? viewTimes() : viewPeople();
+    return el('main', {}, [
+      el('nav', {}, tabs.map(function (t) {
+        return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.form = null; endClock(); loadAll(); } }, [t[1], t[0] === 'board' && onClock ? el('span', { class: 'n', text: String(onClock) }) : null]);
+      })),
+      el('div', { id: 'pending', class: 'msg info', style: S.pending ? null : 'display:none' }, ['There are new changes. ', el('button', { class: 'linkbtn', text: 'Show them', onclick: function () { S.form = null; loadAll(); } })]),
+      msgBox(),
+      body
+    ]);
+  }
+  function render() {
+    app.textContent = '';
+    var signedIn = !!S.session;
+    app.appendChild(el('header', {}, [
+      el('h1', { text: 'Bluefox MG' }),
+      signedIn ? el('div', { class: 'who' }, [
+        S.me ? el('span', { id: 'livedot', class: 'live' + (S.live ? ' on' : ''), text: S.live ? 'Live' : 'Not live', title: 'When this says Live, changes show up on their own.' }) : null,
+        S.me && isOffice() ? el('a', { class: 'link', href: './', text: 'Bids' }) : null,
+        el('span', { text: S.me ? (S.me.full_name || S.me.email) : S.session.user.email }),
+        el('button', { class: 'link', text: 'Sign out', onclick: function () { db.auth.signOut(); } })
+      ]) : null
+    ]));
+    if (!signedIn || !S.ready) { app.appendChild(el('main', {}, [el('div', { class: 'card empty', text: 'Loading…' })])); return; }
+    if (!S.me) { app.appendChild(el('main', {}, [el('div', { class: 'card', text: 'This email is not approved for Bluefox MG. Ask Paul to add you.' })])); return; }
+    app.appendChild(viewMain());
+    if (S.viewer) app.appendChild(el('div', { class: 'over', onclick: function () { S.viewer = null; render(); } }, [
+      el('img', { src: S.viewer.url, alt: S.viewer.caption || 'Clock photo' }),
+      el('div', { class: 'cap', text: S.viewer.caption }),
+      el('button', { class: 'b alt', text: 'Close' })
+    ]));
+  }
+
+  // Signing in, first-time passwords and password resets all happen on the main mg page.
+  db.auth.onAuthStateChange(function (event, session) {
+    var before = S.session ? S.session.user.id : null;
+    S.session = session;
+    if (!session || event === 'PASSWORD_RECOVERY') { stopLive(); window.location.replace('./'); return; }
+    if (session.user.id !== before) { S.ready = false; S.me = null; render(); setTimeout(loadMe, 0); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>
