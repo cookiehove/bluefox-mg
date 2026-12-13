@@ -160,7 +160,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 27, overhead_pct: 5 }, jobMoney: {}, allHours: [], repFilter: 'all', form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -192,6 +192,8 @@
     if (S.msg) box.scrollIntoView({ block: 'nearest' });
   }
   function fail(error) { say('err', 'That did not work: ' + (error && error.message ? error.message : 'unknown error')); }
+  function money2(v) { return Number(v || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
+  function toNum(x) { var t = String(x === null || x === undefined ? '' : x).replace(/[$,\s]/g, ''); if (t === '') return null; var n = Number(t); return isFinite(n) ? n : null; }
   function money(v) { if (v === null || v === undefined || v === '') return ''; return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }); }
 
   // ---- dates and times, always in Charlotte time ----
@@ -275,14 +277,21 @@
       mine: db.from('time_entries').select('*').eq('person_email', S.me.email).gte('clock_in_at', nyInstant(lastMon).toISOString()).order('clock_in_at', { ascending: false }),
       open: db.from('time_entries').select('*').eq('person_email', S.me.email).is('clock_out_at', null).limit(1),
       vanItems: db.from('van_items').select('*').order('sort').order('name'),
-      vanChecks: db.from('van_checks').select('*').order('checked_at', { ascending: false }).limit(300)
+      vanChecks: db.from('van_checks').select('*').order('checked_at', { ascending: false }).limit(300),
+      receipts: db.from('receipts').select('*').order('created_at', { ascending: false }).limit(2000)
     };
     if (isLead()) {
       q.day = db.from('time_entries').select('*').or('clock_out_at.is.null,clock_in_at.gte."' + dayStart + '"').order('clock_in_at');
       q.hours = db.from('time_entries').select('job_id, clock_in_at, clock_out_at').not('job_id', 'is', null).limit(5000);
       q.times = db.from('time_entries').select('*').gte('clock_in_at', nyInstant(ts).toISOString()).lt('clock_in_at', nyInstant(addDays(ts, 7)).toISOString()).order('clock_in_at');
     }
-    if (isOffice()) q.bids = db.from('bids').select('id, project_name, job_address, status, recommended_bid, submitted_bid, est_labor_hours, contractors(name)').in('status', ['won', 'submitted']);
+    if (isOffice()) q.bids = db.from('bids').select('id, project_name, job_address, status, recommended_bid, submitted_bid, est_labor_hours, est_cost, est_profit, contractors(name)').in('status', ['won', 'submitted']);
+    if (isOwner()) {
+      q.rates = db.from('pay_rates').select('*');
+      q.settings = db.from('report_settings').select('*').limit(1);
+      q.jobMoney = db.from('job_money').select('*');
+      q.allHours = db.from('time_entries').select('job_id, person_email, clock_in_at, clock_out_at').limit(20000);
+    }
     var keys = Object.keys(q), got = await Promise.all(keys.map(function (k) { return q[k]; })), r = {};
     for (var i = 0; i < keys.length; i++) { if (got[i].error) { fail(got[i].error); return; } r[keys[i]] = got[i].data || []; }
     S.team = r.team;
@@ -290,7 +299,13 @@
     S.me = S.team.filter(function (u) { return u.email === mail && u.active; })[0] || null;
     if (!S.me) { render(); return; }
     S.jobs = r.jobs; S.shifts = r.shifts; S.weekShifts = r.week; S.myEntries = r.mine; S.open = r.open[0] || null;
-    S.vanItems = r.vanItems; S.vanChecks = r.vanChecks;
+    S.vanItems = r.vanItems; S.vanChecks = r.vanChecks; S.receipts = r.receipts;
+    if (r.rates) {
+      S.rates = {}; r.rates.forEach(function (x) { S.rates[x.email] = x.hourly; });
+      if (r.settings[0]) S.settings = r.settings[0];
+      S.jobMoney = {}; r.jobMoney.forEach(function (x) { S.jobMoney[x.job_id] = x.price; });
+      S.allHours = r.allHours;
+    }
     if (r.day) { S.dayEntries = r.day; S.hoursRows = r.hours; S.timesEntries = r.times; }
     if (r.bids) S.bids = r.bids;
     S.selfWrite = Date.now();
@@ -302,7 +317,7 @@
   function busy() {
     var a = document.activeElement;
     var typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox';
-    return !!typing || !!S.form || !!S.clock || !!S.van || !!S.viewer;
+    return !!typing || !!S.form || !!S.clock || !!S.van || !!S.rc || !!S.viewer;
   }
   function onRemote() {
     if (Date.now() - S.selfWrite < 1500) return;
@@ -312,7 +327,7 @@
   function startLive() {
     if (liveCh || typeof db.channel !== 'function') return;
     liveCh = db.channel('work-live');
-    ['jobs', 'shifts', 'time_entries', 'van_checks', 'van_items'].forEach(function (t) { liveCh.on('postgres_changes', { event: '*', schema: 'public', table: t }, onRemote); });
+    ['jobs', 'shifts', 'time_entries', 'van_checks', 'van_items', 'receipts'].forEach(function (t) { liveCh.on('postgres_changes', { event: '*', schema: 'public', table: t }, onRemote); });
     liveCh.subscribe(function (status) { S.live = status === 'SUBSCRIBED'; var d = document.getElementById('livedot'); if (d) { d.className = 'live' + (S.live ? ' on' : ''); d.textContent = S.live ? 'Live' : 'Not live'; } });
   }
   function stopLive() { if (liveCh) { try { db.removeChannel(liveCh); } catch (e) {} liveCh = null; } S.live = false; }
@@ -330,24 +345,24 @@
     });
   }
   // Phone photos are several megabytes. Shrink to a clear but small picture before sending.
-  function shrink(file) {
+  function shrink(file, maxSide, quality) {
     return new Promise(function (res) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
         try {
-          var k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+          var k = Math.min(1, (maxSide || 1280) / Math.max(img.naturalWidth, img.naturalHeight));
           var c = document.createElement('canvas');
           c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          c.toBlob(function (b) { URL.revokeObjectURL(url); res(b || null); }, 'image/jpeg', 0.72);
+          c.toBlob(function (b) { URL.revokeObjectURL(url); res(b || null); }, 'image/jpeg', quality || 0.72);
         } catch (e) { URL.revokeObjectURL(url); res(null); }
       };
       img.onerror = function () { URL.revokeObjectURL(url); res(null); };
       img.src = url;
     });
   }
-  async function uploadPhoto(kind, file) {
-    var blob = await shrink(file);
+  async function uploadPhoto(kind, file, maxSide, quality) {
+    var blob = await shrink(file, maxSide, quality);
     if (!blob) { if (/^image\/(jpeg|png|webp)$/.test(file.type) && file.size < 4000000) blob = file; else return { error: 'photo' }; }
     var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
     var path = S.session.user.id + '/' + nyDate() + '/' + kind + '-' + Date.now() + '.' + ext;
@@ -580,6 +595,235 @@
     ]);
   }
 
+  // ---- Receipts: a picture and an amount against a job ----
+  var CATS = ['Supplies', 'Gas', 'Equipment rental', 'Hotel', 'Food', 'Other'];
+  function endRc() { if (S.rc && S.rc.url) { try { URL.revokeObjectURL(S.rc.url); } catch (e) {} } S.rc = null; }
+  function keepRc() {
+    var r = S.rc; if (!r) return;
+    [['rcjob', 'job'], ['rcamount', 'amount'], ['rccat', 'cat'], ['rcvendor', 'vendor'], ['rcnote', 'note']].forEach(function (k) { var n = document.getElementById(k[0]); if (n) r[k[1]] = n.value; });
+  }
+  function startRc(jobId) {
+    var t = nyDate(), mine = S.shifts.filter(function (s) { return s.work_date === t && s.person_email === S.me.email; }).map(function (s) { return s.job_id; });
+    var live = S.jobs.filter(function (j) { return j.status !== 'cancelled'; }), pick = jobId || (S.open && S.open.job_id) || mine[0] || '';
+    if (!live.some(function (j) { return j.id === pick; })) pick = openJobs().length === 1 ? openJobs()[0].id : '';
+    S.rc = { job: pick, amount: '', cat: 'Supplies', vendor: '', note: '', file: null, url: null, busy: false, err: null };
+    S.msg = null; render();
+  }
+  function gotRcPhoto(file) {
+    var r = S.rc; if (!r) return;
+    keepRc();
+    if (r.url) { try { URL.revokeObjectURL(r.url); } catch (e) {} }
+    r.file = file; r.url = URL.createObjectURL(file); r.err = null;
+    render();
+  }
+  async function saveRc() {
+    var r = S.rc; if (!r || r.busy) return;
+    keepRc();
+    var amt = toNum(r.amount);
+    function stop(text) { r.err = text; render(); }
+    if (!r.job) return stop('Pick the job this receipt is for.');
+    if (!r.file) return stop('Add the picture of the receipt first.');
+    if (amt === null || amt < 0) return stop('Type the total on the receipt, for example 42.18.');
+    r.busy = true; r.err = null; render();
+    var up = await uploadPhoto('receipt', r.file, 1800, 0.82);
+    if (up.error) { r.busy = false; r.err = 'The picture did not go through. Check your signal and try again.'; render(); return; }
+    var res = await db.rpc('add_receipt', { p_job: r.job, p_photo: up.path, p_amount: amt, p_category: r.cat, p_vendor: r.vendor.trim() || null, p_note: r.note.trim() || null });
+    if (res.error) { r.busy = false; r.err = res.error.message || 'That did not work. Try again.'; render(); return; }
+    var name = jobName(r.job);
+    endRc(); S.selfWrite = Date.now();
+    S.msg = { kind: 'info', text: 'Receipt saved: ' + money2(amt) + ' for ' + name + '.' };
+    await loadAll();
+  }
+  function receiptTable(list, withJob) {
+    async function drop(x) { var d = await db.from('receipts').delete().eq('id', x.id); if (d.error) { fail(d.error); return; } await loadAll(); }
+    var total = list.reduce(function (t, x) { return t + Number(x.amount); }, 0);
+    return el('div', { class: 'scroll' }, [el('table', {}, [
+      el('thead', {}, [el('tr', {}, ['Day', 'Added by'].concat(withJob ? ['Job'] : []).concat(['What for']).map(function (h) { return el('th', { text: h }); }).concat([el('th', { class: 'r', text: 'Amount' }), el('th', { text: 'Picture' }), isOffice() ? el('th', { text: '' }) : null]))]),
+      el('tbody', {}, list.map(function (x) {
+        return el('tr', {}, [
+          el('td', { class: 'nw', text: dayLabel(x.spent_on) }),
+          el('td', { text: person(x.person_email) }),
+          withJob ? el('td', { text: jobName(x.job_id) }) : null,
+          el('td', { text: x.category + (x.vendor ? ', ' + x.vendor : '') + (x.note ? ' (' + x.note + ')' : '') }),
+          el('td', { class: 'r nw', text: money2(x.amount) }),
+          el('td', { class: 'nw' }, [photoBtn(x.photo, 'See receipt', money2(x.amount) + ' ' + x.category + ', added by ' + person(x.person_email))]),
+          isOffice() ? el('td', {}, [el('button', { class: 'b no sm', text: 'Remove', onclick: function () { drop(x); } })]) : null
+        ]);
+      }).concat(list.length > 1 ? [el('tr', { class: 'tot' }, [el('td', { colspan: withJob ? '4' : '3', text: 'Total' }), el('td', { class: 'r', text: money2(total) }), el('td', { colspan: isOffice() ? '2' : '1' })])] : []))
+    ])]);
+  }
+  function receiptCard() {
+    var r = S.rc;
+    if (!r) {
+      var t = nyDate(), mine = S.receipts.filter(function (x) { return x.person_email === S.me.email && x.spent_on === t; });
+      return el('div', { class: 'card' }, [
+        el('h2', { text: 'Receipts' }),
+        el('div', { class: 'sub', text: 'Bought something for a job? Add a picture or screenshot of the receipt and the total.' }),
+        mine.length ? el('div', { class: 'okbox', text: 'You added ' + (mine.length === 1 ? '1 receipt' : mine.length + ' receipts') + ' today, ' + money2(mine.reduce(function (s, x) { return s + Number(x.amount); }, 0)) + ' in all.' }) : null,
+        el('button', { class: 'b', text: 'Add a receipt', onclick: function () { startRc(null); } })
+      ]);
+    }
+    var jobs = S.jobs.filter(function (j) { return j.status === 'scheduled' || j.status === 'in_progress' || j.id === r.job || j.status === 'done'; }).slice(0, 40);
+    var sel = el('select', { id: 'rcjob', disabled: r.busy ? 'disabled' : null }, [el('option', { value: '', text: 'Pick a job' })].concat(jobs.map(function (j) { return el('option', { value: j.id, text: j.name + (j.status === 'done' ? ' (finished)' : '') }); })));
+    sel.value = r.job || '';
+    var cat = el('select', { id: 'rccat', disabled: r.busy ? 'disabled' : null }, CATS.map(function (c) { return el('option', { value: c, text: c }); }));
+    cat.value = r.cat;
+    return el('div', { class: 'card', id: 'rccard' }, [
+      el('h2', { text: 'Add a receipt' }),
+      el('div', { style: 'margin-top:8px' }, [el('label', { for: 'rcjob', text: 'Which job is it for?' }), sel]),
+      el('h3', { style: 'margin-top:14px', text: 'Picture of the receipt' }),
+      r.url ? el('img', { class: 'shot2', src: r.url, alt: 'The receipt picture you chose' }) : null,
+      r.busy ? null : cameraLabel(r.url ? 'Choose a different picture' : 'Take or choose a picture', r.url ? 'b alt' : 'b', null, gotRcPhoto),
+      el('div', { class: 'row' }, [
+        el('div', { class: 'f' }, [el('label', { for: 'rcamount', text: 'Total on the receipt ($)' }), el('input', { id: 'rcamount', type: 'text', inputmode: 'decimal', placeholder: '0.00', value: r.amount, disabled: r.busy ? 'disabled' : null })]),
+        el('div', { class: 'f' }, [el('label', { for: 'rccat', text: 'What kind' }), cat])
+      ]),
+      el('div', { class: 'row' }, [
+        el('div', { class: 'f' }, [el('label', { for: 'rcvendor', text: 'Where from (optional)' }), el('input', { id: 'rcvendor', type: 'text', placeholder: 'Store or company', value: r.vendor, disabled: r.busy ? 'disabled' : null })]),
+        el('div', { class: 'f w' }, [el('label', { for: 'rcnote', text: 'Note (optional)' }), el('input', { id: 'rcnote', type: 'text', value: r.note, disabled: r.busy ? 'disabled' : null })])
+      ]),
+      r.err ? el('div', { class: 'msg err', style: 'margin:12px 0 0', text: r.err }) : null,
+      el('div', { class: 'row' }, [
+        el('button', { class: 'b ok', disabled: r.busy ? 'disabled' : null, text: r.busy ? 'Saving…' : 'Save the receipt', onclick: saveRc }),
+        r.busy ? null : el('button', { class: 'b alt', text: 'Cancel', onclick: function () { endRc(); render(); } })
+      ])
+    ]);
+  }
+
+  // ---- Reports (owner only): what each job cost in time and money ----
+  function rateOf(email) { var v = S.rates[email]; return v === undefined || v === null ? Number(S.settings.default_hourly) : Number(v); }
+  function reportData() {
+    var pct = Number(S.settings.overhead_pct) / 100, rows = [];
+    function build(job, entries, recs) {
+      var people = {}, order = [], hours = 0, labour = 0, live = 0;
+      entries.forEach(function (e) {
+        var h = hoursOf(e), c = h * rateOf(e.person_email);
+        if (!people[e.person_email]) { people[e.person_email] = { h: 0, cost: 0 }; order.push(e.person_email); }
+        people[e.person_email].h += h; people[e.person_email].cost += c; hours += h; labour += c;
+        if (!e.clock_out_at) live++;
+      });
+      var rec = recs.reduce(function (t, x) { return t + Number(x.amount); }, 0);
+      var bid = job ? bidFor(job) : null;
+      var typed = job && S.jobMoney[job.id] !== undefined && S.jobMoney[job.id] !== null ? Number(S.jobMoney[job.id]) : null;
+      var bidPrice = bid ? Number(bid.submitted_bid || bid.recommended_bid || 0) || null : null;
+      var price = typed !== null ? typed : bidPrice;
+      var over = price !== null ? price * pct : 0, cost = labour + rec + over;
+      return { job: job, name: job ? job.name : 'Shop / no job', status: job ? job.status : '', people: people, order: order, hours: hours, labour: labour, live: live, rec: rec, recs: recs, over: over, cost: cost, price: price, typed: typed, bidPrice: bidPrice, bid: bid, profit: price !== null ? price - cost : null };
+    }
+    S.jobs.forEach(function (j) {
+      var en = S.allHours.filter(function (e) { return e.job_id === j.id; }), rc = S.receipts.filter(function (x) { return x.job_id === j.id; });
+      if (j.status === 'cancelled' && !en.length && !rc.length) return;
+      rows.push(build(j, en, rc));
+    });
+    var loose = S.allHours.filter(function (e) { return !e.job_id; });
+    if (loose.length) rows.push(build(null, loose, []));
+    return rows;
+  }
+  function pctText(profit, price) { return price ? Math.round(profit / price * 100) + '%' : ''; }
+  function downloadReport(rows) {
+    var lines = [['Job', 'Status', 'Hours', 'Labor cost', 'Receipts', 'Office share', 'Total cost', 'Price', 'Profit', 'Profit %', 'Hours in the bid', 'Cost in the bid', 'Profit in the bid']];
+    rows.forEach(function (r) {
+      lines.push([r.name, r.status ? STATUS[r.status][0] : '', hrs(r.hours), r.labour.toFixed(2), r.rec.toFixed(2), r.over.toFixed(2), r.cost.toFixed(2), r.price !== null ? r.price.toFixed(2) : '', r.profit !== null ? r.profit.toFixed(2) : '', r.profit !== null ? pctText(r.profit, r.price) : '',
+        r.bid && r.bid.est_labor_hours !== null ? r.bid.est_labor_hours : '', r.bid && r.bid.est_cost !== null ? r.bid.est_cost : '', r.bid && r.bid.est_profit !== null ? r.bid.est_profit : '']);
+    });
+    var blob = new Blob([lines.map(function (l) { return l.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv' });
+    var a = el('a', { href: URL.createObjectURL(blob), download: 'bluefox-job-costs-' + nyDate() + '.csv' });
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function reportJobCard(r) {
+    var b = r.bid, priceBox = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:160px', placeholder: r.bidPrice !== null ? String(r.bidPrice) : '0.00', value: r.typed !== null ? String(r.typed) : '' });
+    async function savePrice() {
+      var v = toNum(priceBox.value);
+      if (priceBox.value.trim() !== '' && (v === null || v < 0)) { say('err', 'Type the price as a number, for example 4800.'); return; }
+      var res = await db.from('job_money').upsert({ job_id: r.job.id, price: v, updated_at: new Date().toISOString() }, { onConflict: 'job_id' });
+      if (res.error) { fail(res.error); return; }
+      S.msg = null; await loadAll();
+    }
+    function cmp(label, est, act, isMoney, lowerIsBetter) {
+      if (est === null || est === undefined) return null;
+      var d = act - Number(est), good = lowerIsBetter ? d <= 0 : d >= 0, f = isMoney ? money2 : hrs;
+      return el('tr', {}, [el('td', { text: label }), el('td', { class: 'r', text: f(Number(est)) }), el('td', { class: 'r', text: f(act) }), el('td', { class: 'r ' + (good ? 'good' : 'bad'), text: (d > 0 ? '+' : d < 0 ? '−' : '') + f(Math.abs(d)) })]);
+    }
+    return el('div', { class: 'card' }, [
+      el('h2', {}, [r.name + ' ', r.status ? el('span', { class: 'tag ' + STATUS[r.status][1], text: STATUS[r.status][0] }) : null]),
+      r.job && r.job.contractor_name ? el('div', { class: 'sub', style: 'margin:0', text: 'For ' + r.job.contractor_name }) : null,
+      r.live ? el('div', { class: 'sub', style: 'margin:4px 0 0', text: (r.live === 1 ? '1 person is' : r.live + ' people are') + ' on the clock right now, so the hours are still going up.' }) : null,
+      el('h3', { style: 'margin-top:12px', text: 'Time' }),
+      r.order.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+        el('thead', {}, [el('tr', {}, [el('th', { text: 'Who' }), el('th', { class: 'r', text: 'Hours' }), el('th', { class: 'r', text: 'Cost per hour' }), el('th', { class: 'r', text: 'Cost' })])]),
+        el('tbody', {}, r.order.map(function (m) { return el('tr', {}, [el('td', { text: person(m) }), el('td', { class: 'r', text: hrs(r.people[m].h) }), el('td', { class: 'r', text: money2(rateOf(m)) }), el('td', { class: 'r', text: money2(r.people[m].cost) })]); })
+          .concat([el('tr', { class: 'tot' }, [el('td', { text: 'All time' }), el('td', { class: 'r', text: hrs(r.hours) }), el('td', {}), el('td', { class: 'r', text: money2(r.labour) })])]))
+      ])]) : el('div', { class: 'sub', style: 'margin:0', text: 'Nobody has clocked in on this job.' }),
+      r.job ? el('h3', { style: 'margin-top:14px', text: 'Receipts' }) : null,
+      r.job ? (r.recs.length ? receiptTable(r.recs, false) : el('div', { class: 'sub', style: 'margin:0', text: 'No receipts yet.' })) : null,
+      b && (b.est_labor_hours !== null || b.est_cost !== null || b.est_profit !== null) ? el('h3', { style: 'margin-top:14px', text: 'Against the bid' }) : null,
+      b && (b.est_labor_hours !== null || b.est_cost !== null || b.est_profit !== null) ? el('div', { class: 'scroll' }, [el('table', {}, [
+        el('thead', {}, [el('tr', {}, [el('th', { text: '' }), el('th', { class: 'r', text: 'The bid expected' }), el('th', { class: 'r', text: 'So far' }), el('th', { class: 'r', text: 'Difference' })])]),
+        el('tbody', {}, [cmp('Hours', b.est_labor_hours, r.hours, false, true), cmp('Cost', b.est_cost, r.cost, true, true), r.profit !== null ? cmp('Profit', b.est_profit, r.profit, true, false) : null])
+      ])]) : null,
+      r.job ? el('div', { class: 'row' }, [
+        el('div', {}, [el('label', { text: r.bidPrice !== null ? 'Price, if different from the bid (' + money2(r.bidPrice) + ')' : 'What you are charging for this job' }), priceBox]),
+        el('button', { class: 'b alt', text: 'Save price', onclick: savePrice })
+      ]) : null
+    ]);
+  }
+  function viewReports() {
+    if (!isOwner()) return el('div', { class: 'card', text: 'Reports are for Paul only.' });
+    var all = reportData(), f = S.repFilter;
+    var rows = all.filter(function (r) { return f === 'all' || (f === 'open' ? (r.status === 'scheduled' || r.status === 'in_progress') : r.status === 'done'); });
+    var T = { hours: 0, labour: 0, rec: 0, over: 0, cost: 0, price: 0, profit: 0, priced: 0 };
+    rows.forEach(function (r) { T.hours += r.hours; T.labour += r.labour; T.rec += r.rec; T.over += r.over; T.cost += r.cost; if (r.price !== null) { T.price += r.price; T.profit += r.profit; T.priced++; } });
+    function fbtn(k, text) { return el('button', { class: 'b sm' + (f === k ? '' : ' alt'), text: text, onclick: function () { S.repFilter = k; render(); } }); }
+    var defRate = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(S.settings.default_hourly) }), over = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(S.settings.overhead_pct) });
+    var people = S.team.filter(function (u) { return u.active; }), rateBoxes = people.map(function (u) { return { email: u.email, box: el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', placeholder: String(S.settings.default_hourly), 'aria-label': 'Cost per hour for ' + person(u.email), value: S.rates[u.email] !== undefined && S.rates[u.email] !== null ? String(S.rates[u.email]) : '' }) }; });
+    async function saveSettings() {
+      var d = toNum(defRate.value), o = toNum(over.value);
+      if (d === null || d < 0 || o === null || o < 0 || o > 100) { say('err', 'Type the hourly cost and the office share as numbers.'); return; }
+      var up = [], del = [];
+      for (var i = 0; i < rateBoxes.length; i++) {
+        var raw = rateBoxes[i].box.value.trim(), v = toNum(raw);
+        if (raw === '') { if (S.rates[rateBoxes[i].email] !== undefined) del.push(rateBoxes[i].email); }
+        else if (v === null || v < 0) { say('err', 'The hourly cost for ' + person(rateBoxes[i].email) + ' is not a number.'); return; }
+        else up.push({ email: rateBoxes[i].email, hourly: v, updated_at: new Date().toISOString() });
+      }
+      var a = await db.from('report_settings').update({ default_hourly: d, overhead_pct: o, updated_at: new Date().toISOString() }).eq('id', true);
+      if (a.error) { fail(a.error); return; }
+      if (up.length) { var b = await db.from('pay_rates').upsert(up, { onConflict: 'email' }); if (b.error) { fail(b.error); return; } }
+      for (var k = 0; k < del.length; k++) { var c = await db.from('pay_rates').delete().eq('email', del[k]); if (c.error) { fail(c.error); return; } }
+      S.msg = { kind: 'info', text: 'Saved. The reports now use these numbers.' };
+      await loadAll();
+    }
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Job costs and time' }),
+        el('div', { class: 'sub', text: 'Only you can open this tab. Cost = time on the clock at each person’s hourly cost, plus receipts, plus the office share of the price. Profit = price minus cost.' }),
+        el('div', { class: 'row', style: 'margin:0 0 6px' }, [fbtn('all', 'All jobs'), fbtn('open', 'Open jobs'), fbtn('done', 'Finished jobs')]),
+        rows.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Job' })].concat(['Hours', 'Labor', 'Receipts', 'Office share', 'Total cost', 'Price', 'Profit', ''].map(function (h) { return el('th', { class: 'r', text: h }); })))]),
+          el('tbody', {}, rows.map(function (r) {
+            return el('tr', {}, [
+              el('td', {}, [r.name, r.status ? ' ' : null, r.status ? el('span', { class: 'tag ' + STATUS[r.status][1], text: STATUS[r.status][0] }) : null]),
+              el('td', { class: 'r nw', text: hrs(r.hours) }), el('td', { class: 'r nw', text: money2(r.labour) }), el('td', { class: 'r nw', text: money2(r.rec) }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.over) : '' }),
+              el('td', { class: 'r nw', text: money2(r.cost) }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.price) : 'not set' }),
+              el('td', { class: 'r nw ' + (r.profit === null ? '' : r.profit >= 0 ? 'good' : 'bad'), text: r.profit !== null ? money2(r.profit) : '' }),
+              el('td', { class: 'r nw', text: r.profit !== null ? pctText(r.profit, r.price) : '' })
+            ]);
+          }).concat([el('tr', { class: 'tot' }, [el('td', { text: 'Total' }), el('td', { class: 'r nw', text: hrs(T.hours) }), el('td', { class: 'r nw', text: money2(T.labour) }), el('td', { class: 'r nw', text: money2(T.rec) }), el('td', { class: 'r nw', text: money2(T.over) }), el('td', { class: 'r nw', text: money2(T.cost) }), el('td', { class: 'r nw', text: T.priced ? money2(T.price) : '' }), el('td', { class: 'r nw ' + (T.profit >= 0 ? 'good' : 'bad'), text: T.priced ? money2(T.profit) : '' }), el('td', { class: 'r nw', text: T.priced ? pctText(T.profit, T.price) : '' })])]))
+        ])]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'No jobs to show here yet.' }),
+        rows.length ? el('div', { class: 'row' }, [el('button', { class: 'b alt', text: 'Download this table', onclick: function () { downloadReport(rows); } })]) : null,
+        T.priced < rows.filter(function (r) { return r.job; }).length ? el('div', { class: 'sub', style: 'margin:10px 0 0', text: 'Jobs showing "not set" have no bid attached. Type their price in the job’s box below to see profit. The profit total only counts jobs with a price.' }) : null
+      ])
+    ].concat(rows.map(reportJobCard)).concat([
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'The numbers these reports use' }),
+        el('div', { class: 'sub', text: 'Nobody else can see these. The hourly cost starts at $27 for everyone and the office share at 5%, the same figures your bids use. Leave a person empty to use the standard cost.' }),
+        el('div', { class: 'row', style: 'margin-top:0' }, [el('div', {}, [el('label', { text: 'Standard cost of an hour ($)' }), defRate]), el('div', {}, [el('label', { text: 'Office share of the price (%)' }), over])]),
+        el('table', { style: 'max-width:460px' }, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Person' }), el('th', { text: 'Cost per hour ($)' })])]), el('tbody', {}, people.map(function (u, i) { return el('tr', {}, [el('td', { text: person(u.email) + ' (' + ROLE[u.role] + ')' }), el('td', {}, [rateBoxes[i].box])]); }))]),
+        el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save these numbers', onclick: saveSettings })])
+      ])
+    ]));
+  }
+
   // ---- My day ----
   function shiftBlock(s) {
     var j = jobById(s.job_id) || {};
@@ -600,6 +844,7 @@
     return el('div', {}, [
       clockCard(),
       canClose() ? vanCard() : null,
+      canClose() ? receiptCard() : null,
       el('div', { class: 'card' }, [el('h2', { text: 'Today, ' + dayLabel(t, true) }), now.length ? null : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nothing is scheduled for you today.' })].concat(now.map(shiftBlock))),
       el('div', { class: 'card' }, [el('h2', { text: 'Coming up' }), next.length ? null : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nothing is scheduled for you in the next two weeks yet.' }),
         next.length ? el('table', {}, [el('tbody', {}, next.map(function (s) { return el('tr', {}, [el('td', { class: 'nw', text: dayLabel(s.work_date) }), el('td', { text: jobName(s.job_id) }), el('td', { class: 'nw', text: startLabel(s.start_time) })]); }))]) : null])
@@ -765,8 +1010,14 @@
         if (!vc) return el('div', { class: 'jobmeta' }, ['Close-out: ', j.status === 'done' ? el('span', { class: 'tag flag', text: 'No van check' }) : 'not yet']);
         return el('div', { class: 'jobmeta' }, ['Last close-out: ' + dayLabel(nyDate(new Date(vc.checked_at))) + ', ' + timeLabel(vc.checked_at) + ' by ' + person(vc.person_email) + ' ', vanResult(vc), ' ', photoBtn(vc.photo, 'See van', 'Close-out by ' + person(vc.person_email) + ', ' + timeLabel(vc.checked_at)), vc.note ? el('div', { class: 'sub', style: 'margin:0', text: 'Note: ' + vc.note }) : null]);
       })(),
+      (function () {
+        var rs = S.receipts.filter(function (x) { return x.job_id === j.id; });
+        if (!rs.length) return el('div', { class: 'jobmeta', text: 'Receipts: none yet' });
+        return el('details', { class: 'fold', style: 'margin:4px 0 0' }, [el('summary', { text: 'Receipts: ' + rs.length + ', ' + money2(rs.reduce(function (t, x) { return t + Number(x.amount); }, 0)) }), receiptTable(rs, false)]);
+      })(),
       j.notes ? el('div', { class: 'shift' }, [el('div', { class: 'nt', style: 'margin-top:0', text: j.notes })]) : null,
       el('div', { class: 'row' }, [
+        j.status !== 'cancelled' ? el('button', { class: 'b alt sm', text: 'Add a receipt', onclick: function () { S.tab = 'today'; S.form = null; startRc(j.id); setTimeout(function () { var c = document.getElementById('rccard'); if (c) c.scrollIntoView({ block: 'start' }); }, 50); } }) : null,
         el('button', { class: 'b alt sm', text: 'Change', onclick: function () { S.form = { type: 'job', id: j.id }; S.msg = null; render(); } }),
         live ? el('button', { class: 'b ok sm', text: 'Mark done', onclick: function () { setStatus('done'); } }) : null,
         live ? el('button', { class: 'b no sm', text: 'Cancel job', onclick: function () { setStatus('cancelled'); } }) : null,
@@ -935,9 +1186,9 @@
     return el('div', {}, [
       el('div', { class: 'card' }, [
         el('h2', { text: 'People' }),
-        el('div', { class: 'sub', text: isOwner() ? 'Everyone who can sign in. Tick "Close out jobs" for crew who may close out a job, which clocks out everyone on it. Switching someone off stops their login and keeps their hours on record.' : 'Everyone who can sign in. Only Paul can add or change people.' }),
+        el('div', { class: 'sub', text: isOwner() ? 'Everyone who can sign in. Tick "Field manager" for crew who run a job on site: they can close out a job (which clocks out everyone on it) and add receipts. Switching someone off stops their login and keeps their hours on record.' : 'Everyone who can sign in. Only Paul can add or change people.' }),
         el('div', { class: 'scroll' }, [el('table', {}, [
-          el('thead', {}, [el('tr', {}, ['Name', 'Email', 'Can do', 'Close out jobs', 'Phone', ''].map(function (h) { return el('th', { text: h }); }))]),
+          el('thead', {}, [el('tr', {}, ['Name', 'Email', 'Can do', 'Field manager', 'Phone', ''].map(function (h) { return el('th', { text: h }); }))]),
           el('tbody', {}, list.map(function (u) {
             var self = u.email === S.me.email, canEdit = isOwner() && !self && u.role !== 'owner';
             var rs = null;
@@ -947,7 +1198,7 @@
               el('td', { text: u.email }),
               el('td', {}, [rs || ROLE[u.role]]),
               el('td', {}, [u.role !== 'crew' ? 'Yes' : (isOwner() && u.active ? (function () {
-                var cb = el('input', { type: 'checkbox', checked: !!u.can_close_out, style: 'width:22px;height:22px', 'aria-label': 'Let ' + person(u.email) + ' close out jobs', onchange: function () { change(u, { can_close_out: cb.checked }); } });
+                var cb = el('input', { type: 'checkbox', checked: !!u.can_close_out, style: 'width:22px;height:22px', 'aria-label': 'Make ' + person(u.email) + ' a field manager', onchange: function () { change(u, { can_close_out: cb.checked }); } });
                 return cb;
               })() : (u.can_close_out ? 'Yes' : 'No'))]),
               el('td', { text: u.phone || '' }),
@@ -969,15 +1220,15 @@
   // ---- frame ----
   function viewMain() {
     var tabs;
-    if (isOffice()) tabs = [['board', 'Crew today'], ['jobs', 'Jobs'], ['schedule', 'Schedule'], ['times', 'Timesheets'], ['van', 'Van list'], ['people', 'People'], ['today', 'My clock']];
+    if (isOffice()) tabs = [['board', 'Crew today'], ['jobs', 'Jobs'], ['schedule', 'Schedule'], ['times', 'Timesheets']].concat(isOwner() ? [['reports', 'Reports']] : []).concat([['van', 'Van list'], ['people', 'People'], ['today', 'My clock']]);
     else if (isLead()) tabs = [['today', 'My day'], ['board', 'Crew today'], ['schedule', 'Schedule'], ['jobs', 'Jobs'], ['times', 'Timesheets']];
     else tabs = [['today', 'My day'], ['schedule', 'Schedule'], ['times', 'My hours']];
     if (!tabs.some(function (t) { return t[0] === S.tab; })) S.tab = tabs[0][0];
     var onClock = isLead() ? S.dayEntries.filter(function (e) { return !e.clock_out_at; }).length : 0;
-    var body = S.tab === 'today' ? viewToday() : S.tab === 'board' ? viewBoard() : S.tab === 'schedule' ? viewSchedule() : S.tab === 'jobs' ? viewJobs() : S.tab === 'times' ? viewTimes() : S.tab === 'van' ? viewVan() : viewPeople();
+    var body = S.tab === 'today' ? viewToday() : S.tab === 'board' ? viewBoard() : S.tab === 'schedule' ? viewSchedule() : S.tab === 'jobs' ? viewJobs() : S.tab === 'times' ? viewTimes() : S.tab === 'van' ? viewVan() : S.tab === 'reports' ? viewReports() : viewPeople();
     return el('main', {}, [
       el('nav', {}, tabs.map(function (t) {
-        return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.form = null; endClock(); endVan(); loadAll(); } }, [t[1], t[0] === 'board' && onClock ? el('span', { class: 'n', text: String(onClock) }) : null]);
+        return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.form = null; endClock(); endVan(); endRc(); loadAll(); } }, [t[1], t[0] === 'board' && onClock ? el('span', { class: 'n', text: String(onClock) }) : null]);
       })),
       el('div', { id: 'pending', class: 'msg info', style: S.pending ? null : 'display:none' }, ['There are new changes. ', el('button', { class: 'linkbtn', text: 'Show them', onclick: function () { S.form = null; loadAll(); } })]),
       msgBox(),

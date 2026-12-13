@@ -23,3 +23,7 @@ Signing in happens on the main page (`index.html`), which sends managers and cre
 Clocking in needs a photo of the person's face every time (the database refuses a clock-in without one).
 
 **Closing out a job** is on the My day screen of anyone allowed to do it: owner, office, managers, and crew ticked "Close out jobs" on the People tab. It records the van checklist and a photo of the back of the van, clocks out everyone still on that job, and marks the job finished if it is the last day. On the earlier days of a longer job people clock out on their own. The owner and office keep the van list on the Van list tab; close-outs show on each job and on Crew today.
+
+**Receipts** can be added to a job by the owner, the office, managers, and crew ticked "Field manager" on the People tab: a picture or screenshot plus the total. They show on each job.
+
+**Reports** is a tab only the owner sees. For every job it adds up time on the clock (at each person's hourly cost), receipts and the office share of the price, and sets that against the price and against what the bid expected. The hourly costs, the office share and any typed-in job prices are stored where only the owner's login can read them.
