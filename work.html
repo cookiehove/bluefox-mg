@@ -170,7 +170,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, payOff: {}, rates: {}, settings: { default_hourly: 25, overhead_pct: 5, van_cost_per_hour: 12.5 }, jobMoney: {}, jm: {}, allHours: [], repFilter: 'all', rep: { view: 'jobs', kind: 'month', off: 0 }, overhead: [], vehicles: [], maint: [], travel: [], reviews: [], ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, payOff: {}, rates: {}, settings: { default_hourly: 25, overhead_pct: 5, van_cost_per_hour: 12.5 }, jobMoney: {}, jm: {}, allHours: [], repFilter: 'all', rep: { view: 'jobs', kind: 'month', off: 0 }, overhead: [], vehicles: [], maint: [], travel: [], reviews: [], pulls: [], ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -305,6 +305,7 @@
       q.maint = db.from('vehicle_maintenance').select('*').order('due_on');
       q.travel = db.from('job_travel').select('*').order('travel_date', { ascending: false }).limit(5000);
       q.reviews = db.from('business_reviews').select('*').order('written_at', { ascending: false }).limit(12);
+      q.pulls = db.from('sync_log').select('*').eq('source', 'fleet chaser').order('ran_at', { ascending: false }).limit(5);
       q.allHours = db.from('time_entries').select('job_id, person_email, clock_in_at, clock_out_at').limit(20000);
       if (S.tab === 'photos') {
         if (!S.ph.from) { S.ph.to = t; S.ph.from = addDays(t, -6); }
@@ -323,7 +324,7 @@
       S.rates = {}; r.rates.forEach(function (x) { S.rates[x.email] = x.hourly; });
       if (r.settings[0]) S.settings = r.settings[0];
       S.jobMoney = {}; S.jm = {}; r.jobMoney.forEach(function (x) { S.jobMoney[x.job_id] = x.price; S.jm[x.job_id] = x; });
-      S.overhead = r.overhead; S.vehicles = r.vehicles; S.maint = r.maint; S.travel = r.travel; S.reviews = r.reviews;
+      S.overhead = r.overhead; S.vehicles = r.vehicles; S.maint = r.maint; S.travel = r.travel; S.reviews = r.reviews; S.pulls = r.pulls;
       S.allHours = r.allHours;
       if (r.phEntries) S.ph.entries = r.phEntries;
     }
@@ -1213,7 +1214,16 @@
     return el('div', {}, [
       el('div', { class: 'card' }, [
         el('h2', { text: 'Vans' }),
-        el('div', { class: 'sub', text: 'Typed in for now. Once Fleet Chaser is hooked up, its drive time and maintenance alerts land here by themselves. Van time is added to a job from that job’s box under "Job by job".' }),
+        el('div', { class: 'sub', text: 'Drive time and maintenance come in from Fleet Chaser every Sunday at about 5 PM, with a second try at about 10 PM if the computer was asleep. You can also type van time onto a job from that job’s box under "Job by job".' }),
+        (function () {
+          var last = S.pulls[0], good = S.pulls.filter(function (x) { return x.ok; })[0];
+          if (!last) return el('div', { class: 'msg info', style: 'margin:0 0 10px', text: 'Fleet Chaser has not been pulled yet.' });
+          function when(x) { return dayLabel(nyDate(new Date(x.ran_at))) + ', ' + timeLabel(x.ran_at); }
+          return el('div', { class: 'msg ' + (last.ok ? 'info' : 'err'), style: 'margin:0 0 10px' }, [
+            last.ok ? 'Last pulled from Fleet Chaser: ' + when(last) + '. ' + (last.summary || '') : 'The last pull did not work (' + when(last) + '): ' + (last.summary || 'no reason recorded') + (good ? ' The last one that worked was ' + when(good) + '.' : ''),
+            last.ok ? null : ' Ask Claude to "pull Fleet Chaser" when the computer is on.'
+          ]);
+        })(),
         live.length ? el('div', { class: 'scroll' }, [el('table', {}, [
           el('thead', {}, [el('tr', {}, [el('th', { text: 'Van' }), el('th', { text: 'Plate' }), el('th', { class: 'r', text: 'Hours driven on jobs' }), el('th', { class: 'r', text: 'Miles' }), el('th', { text: 'Next thing due' })])]),
           el('tbody', {}, live.map(function (v) { var nx = open.filter(function (m) { return m.vehicle_id === v.id; })[0], tv = byVan[v.id] || { h: 0, mi: 0 }; return el('tr', {}, [el('td', { text: v.name }), el('td', { text: v.plate || '' }), el('td', { class: 'r', text: hrs(tv.h) }), el('td', { class: 'r', text: tv.mi ? String(Math.round(tv.mi)) : '' }), el('td', {}, nx ? [nx.what + (nx.due_on ? ', ' + dayLabel(nx.due_on) : '') + (nx.due_miles ? ', at ' + Number(nx.due_miles).toLocaleString('en-US') + ' miles' : '') + ' ', stateOf(nx)] : ['Nothing listed'])]); }))
