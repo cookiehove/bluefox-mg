@@ -57,6 +57,28 @@
     .seg button { flex:1 1 0; padding:4px 8px; }
   }
 </style>
+<script>
+// Phones hold on to an old copy of this page for several minutes after a change is published.
+// On opening, ask the site for the newest copy; if it differs from the one on screen, switch to it.
+(function () {
+  try {
+    if (/[?&#](code|access_token|refresh_token|error|type)=/.test(location.search + location.hash)) return; // sign-in links: leave alone
+    var KEY = 'bf-fresh-at', last = +sessionStorage.getItem(KEY) || 0;
+    if (Date.now() - last < 30000) return;
+    var path = location.pathname;
+    Promise.all([
+      fetch(path + location.search, { cache: 'force-cache' }).then(function (r) { return r.text(); }),
+      fetch(path + '?fresh=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; })
+    ]).then(function (t) {
+      if (!t[1] || t[0] === t[1]) return;
+      var a = document.activeElement;
+      if ((a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value) || document.querySelector('img.shot, img.shot2')) return; // never wipe something being typed or a photo just taken
+      sessionStorage.setItem(KEY, String(Date.now()));
+      location.replace(path + '?v=' + Date.now() + location.hash);
+    }).catch(function () {});
+  } catch (e) {}
+})();
+</script>
 </head>
 <body>
 <div class="shell">
@@ -113,7 +135,7 @@
         f.title = 'Bluefox ' + APPS[k].name;
         f.setAttribute('allow', 'geolocation; camera; microphone; clipboard-read; clipboard-write; fullscreen');
         f.addEventListener('load', function () { var w = pane.querySelector('.wait'); if (w) w.style.display = 'none'; });
-        f.src = APPS[k].src;
+        f.src = APPS[k].src + '?v=' + Date.now(); // a new address each launch, so the phone cannot reuse an old copy
         pane.appendChild(f);
       }
     });

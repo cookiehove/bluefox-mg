@@ -123,6 +123,28 @@
     .card { padding:14px 12px; }
   }
 </style>
+<script>
+// Phones hold on to an old copy of this page for several minutes after a change is published.
+// On opening, ask the site for the newest copy; if it differs from the one on screen, switch to it.
+(function () {
+  try {
+    if (/[?&#](code|access_token|refresh_token|error|type)=/.test(location.search + location.hash)) return; // sign-in links: leave alone
+    var KEY = 'bf-fresh-at', last = +sessionStorage.getItem(KEY) || 0;
+    if (Date.now() - last < 30000) return;
+    var path = location.pathname;
+    Promise.all([
+      fetch(path + location.search, { cache: 'force-cache' }).then(function (r) { return r.text(); }),
+      fetch(path + '?fresh=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; })
+    ]).then(function (t) {
+      if (!t[1] || t[0] === t[1]) return;
+      var a = document.activeElement;
+      if ((a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value) || document.querySelector('img.shot, img.shot2')) return; // never wipe something being typed or a photo just taken
+      sessionStorage.setItem(KEY, String(Date.now()));
+      location.replace(path + '?v=' + Date.now() + location.hash);
+    }).catch(function () {});
+  } catch (e) {}
+})();
+</script>
 </head>
 <body>
 <div id="app"></div>
