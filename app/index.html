@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Bluefox</title>
-<meta name="theme-color" content="#0a1f44">
+<meta name="theme-color" content="#081f54">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,18 +13,21 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Sans+Condensed:wght@700&display=swap" rel="stylesheet">
 <style>
-  :root { --chrome:#0a1f44; --ink:#0d1b33; --muted:#5b6b7c; --line:#d9e0e7; --bg:#f4f6f9; --action:#1556d6; --foot:#f4f6f9; }
+  :root { --chrome:#081f54; --ink:#0d1b33; --muted:#5b6b7c; --line:#d9e0e7; --bg:#f4f6f9; --action:#1556d6; --foot:#f4f6f9; }
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; overflow:hidden; background:var(--chrome); }
-  body { font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); font-size:16px; line-height:1.4; -webkit-text-size-adjust:100%; }
+  body { font-family:"IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); font-size:16px; line-height:1.4; -webkit-text-size-adjust:100%; }
   button { font:inherit; color:inherit; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
 
   /* the whole screen: switch strip on top, the chosen page filling the rest */
   .shell { position:fixed; inset:0; display:flex; flex-direction:column; }
   .strip { flex:none; background:var(--chrome); color:#fff; display:flex; align-items:center; gap:12px;
     padding:calc(5px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 5px max(10px, env(safe-area-inset-left)); }
-  .word { font-weight:700; font-size:15px; letter-spacing:.02em; white-space:nowrap; }
+  .word { font-family:"IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif; font-weight:700; font-size:20px; white-space:nowrap; }
   .seg { display:flex; gap:3px; padding:3px; border-radius:10px; background:rgba(255,255,255,.14); margin-left:auto; }
   .seg button { border:0; background:transparent; color:#fff; opacity:.82; border-radius:8px; min-height:34px; padding:4px 18px; font-size:15px; font-weight:600; cursor:pointer; white-space:nowrap; }
   .seg button:hover { opacity:1; }

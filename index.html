@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Bluefox MG</title>
-<meta name="theme-color" content="#12355b">
+<meta name="theme-color" content="#0b2a6f">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bluefox MG">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
   :root { --navy:#12355b; --ink:#1c2733; --muted:#5b6b7c; --line:#d9e0e7; --bg:#f4f6f9; --card:#ffffff; --accent:#d9661f; --good:#1e7a46; --bad:#b3261e; --warn-bg:#fff4e5; --warn-line:#f0b46a; }
   * { box-sizing: border-box; }
@@ -130,6 +133,66 @@
   .sheet .fine { font-size:12px; line-height:1.4; margin:22px 0; }
   .sheet .sig { font-weight:700; font-style:italic; font-size:14px; line-height:1.4; }
   .sheet .foot { margin-top:auto; padding-top:40px; text-align:center; }
+  /* ---- Bluefox house style, shared with the jobs page and Sales OS ---- */
+  :root { --navy:#0b2a6f; --ink:#0d1b33; --muted:#566178; --line:#dde2ec; --bg:#eef1f5; --card:#ffffff; --accent:#f0a400; --good:#0f7a4d; --bad:#b9302a; --warn-bg:#fff3dc; --warn-line:#f1c376; --action:#1556d6; --action-dark:#0f44ad; --soft:#f5f7fb; --line-strong:#c3cbda;
+    --font:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; --cond:"IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { font-family:var(--font); }
+  :focus-visible { outline:3px solid rgba(21,86,214,.45); outline-offset:2px; }
+  a { color:var(--action); }
+  header { padding:12px 24px; }
+  header h1 { font-family:var(--cond); font-size:26px; font-weight:700; letter-spacing:0; }
+  header .who { font-size:14.5px; opacity:1; gap:16px; }
+  header a.link, button.link { color:#fff; text-decoration:underline; text-underline-offset:3px; }
+  main { max-width:1100px; padding:22px 18px 70px; }
+  nav { gap:8px; margin-bottom:20px; }
+  nav button { font:inherit; font-weight:600; font-size:15px; min-height:42px; border-radius:10px; border-color:var(--line-strong); padding:8px 15px; }
+  nav button:hover { background:var(--soft); }
+  nav button.on, nav button.on:hover { background:var(--navy); border-color:var(--navy); color:#fff; }
+  nav button .n { color:#1d1300; font-weight:700; }
+  .card { border-radius:14px; padding:20px 22px; }
+  .card h2 { font-family:var(--cond); font-size:22px; font-weight:700; line-height:1.2; margin-bottom:4px; }
+  .sub { font-size:14.5px; }
+  h3 { font-size:16px; font-weight:600; }
+  .num { border-radius:12px; background:var(--soft); padding:12px 14px; }
+  .num .v { font-family:var(--cond); font-size:28px; font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; }
+  .facts td.big { font-family:var(--cond); font-size:30px; font-weight:700; }
+  .warn, .okbox, .chk, .tune, .formbox { border-radius:10px; }
+  table { font-size:14.5px; }
+  th { background:var(--soft); font-size:12.5px; padding:10px 11px; white-space:nowrap; }
+  td { padding:10px 11px; }
+  td.r, th.r { font-variant-numeric:tabular-nums; }
+  .facts th, .facts td { background:none; }
+  label { font-size:13.5px; font-weight:500; }
+  input, select, textarea { min-height:44px; border-radius:10px; border-color:var(--line-strong); padding:9px 11px; }
+  input[type=checkbox], input[type=radio] { min-height:0; accent-color:var(--action); }
+  input:focus, select:focus, textarea:focus { outline:3px solid rgba(21,86,214,.22); border-color:var(--action); }
+  button.b { font-weight:600; font-size:15px; min-height:42px; border-radius:10px; border-color:var(--action); background:var(--action); padding:8px 16px; }
+  button.b:hover { background:var(--action-dark); border-color:var(--action-dark); }
+  button.b.alt { background:#fff; color:var(--ink); border-color:var(--line-strong); }
+  button.b.alt:hover { background:var(--soft); border-color:#9eabc2; }
+  button.b.ok, button.b.ok:hover { background:var(--good); border-color:var(--good); }
+  button.b.no { background:#fff; color:var(--bad); border-color:#e3aaa5; }
+  button.b.no:hover { background:#fbe9e7; border-color:var(--bad); }
+  button.b.any, button.b.any:hover { background:#fff; color:#8a5200; border-color:var(--warn-line); }
+  button.linkbtn { color:var(--action); }
+  summary { color:var(--action); }
+  .chk summary { color:var(--ink); }
+  .msg { border-radius:10px; border-left-width:4px; padding:11px 14px; }
+  .msg.err { border-left-color:var(--bad); }
+  .msg.info { background:#e9f0fd; border-color:#bfd2f6; border-left-color:var(--action); color:#0f2f6e; }
+  .tag, .pill { border-radius:999px; }
+  .live { display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:12.5px; padding:3px 10px; border-radius:999px; background:rgba(255,255,255,.16); }
+  .live::before { content:''; width:8px; height:8px; border-radius:50%; background:#b8c2da; }
+  .live.on { background:rgba(255,255,255,.16); }
+  .live.on::before { background:#4ade80; }
+  .pager .where { font-family:var(--cond); font-size:19px; font-weight:700; color:var(--ink); }
+  .bubble { border-radius:12px; }
+  .bubble.ai { background:#e9f0fd; }
+  .login { max-width:440px; margin:56px auto; padding:26px 24px; }
+  .login h2 { font-size:26px; }
+  .login .row > div { width:100%; }
+  header a.link, header button.link { white-space:nowrap; }
+  @media (max-width:640px) { header { padding:10px 14px; flex-wrap:nowrap; } header h1 { font-size:22px; white-space:nowrap; } header .who { gap:12px; flex-wrap:nowrap; } header .who > span:not(.live) { display:none; } main { padding:14px 12px 70px; } .card { padding:16px 14px; border-radius:12px; } nav { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:4px; } nav button { flex:none; white-space:nowrap; } button.b { min-height:44px; } }
   @page { size:letter; margin:0.9in 1in 0.6in; }
   @media print {
     header, nav, .sheetbar, #msgbox { display:none !important; }

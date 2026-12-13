@@ -39,3 +39,7 @@ All the numbers behind it (hourly costs, prices, projections, overhead, van log,
 **Photos** is a second owner-only tab: every picture taken in the app (faces at clock in and out, the van at close-out, receipts), sorted job by job (clock in and clock out, then the van, then receipts) or by day, and filterable by date, kind, person and job.
 
 **Paybacks** (owner and office): receipts people paid for out of their own pocket stay on this tab, grouped by person, until the check that paid them back is recorded with its number and date. People who add receipts see what they are still owed on their My day screen.
+
+## Look and feel
+
+All mg pages share one house style with Sales OS: IBM Plex Sans (Condensed for headings and big numbers), brand navy `#0b2a6f`, one blue `#1556d6` for actions. On a computer the jobs page has a sidebar; on a phone it has a top bar and a tab bar along the bottom, with the rest under More.
