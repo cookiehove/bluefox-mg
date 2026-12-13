@@ -19,3 +19,5 @@ The page at mg.bluefoxcleaningsolutions.com, where Bluefox approves bids, record
 - **Office and owner**: all of that, plus fixing hours and the bids page. Only the owner adds or switches off people.
 
 Signing in happens on the main page (`index.html`), which sends managers and crew on to `work.html`. Bids, prices and pricing rules can only be read by office and owner logins; that is enforced in the database, not just on the page. Clock times are stamped by the database and clock photos sit in a private store.
+
+Clocking in needs a photo of the person's face every time (the database refuses a clock-in without one). The **van check** is on everyone's My day screen: tick off the van list, photograph the back of the van, and send. The owner and office keep the van list on the Van list tab; results show on each job and on Crew today.
