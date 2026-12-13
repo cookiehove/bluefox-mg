@@ -28,4 +28,4 @@ Clocking in needs a photo of the person's face every time (the database refuses 
 
 **Reports** is a tab only the owner sees. For every job it adds up time on the clock (at each person's hourly cost), receipts and the office share of the price, and sets that against the price and against what the bid expected. The hourly costs, the office share and any typed-in job prices are stored where only the owner's login can read them.
 
-**Photos** is a second owner-only tab: every picture taken in the app (faces at clock in and out, the van at close-out, receipts), grouped by day and filterable by date, kind, person and job.
+**Photos** is a second owner-only tab: every picture taken in the app (faces at clock in and out, the van at close-out, receipts), sorted job by job (clock in and clock out, then the van, then receipts) or by day, and filterable by date, kind, person and job.

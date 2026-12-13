@@ -82,6 +82,8 @@
   .ptile .cap b { display:block; font-size:14px; }
   .ptile .cap span { display:block; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .pday { font-size:16px; font-weight:600; margin:14px 0 0; }
+  .pjob { font-size:19px; font-weight:600; margin:22px 0 0; padding-top:14px; border-top:2px solid var(--line); }
+  .psub { font-size:15px; font-weight:600; color:var(--muted); margin:10px 0 0; }
   .vh { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; }
 
   /* the clock */
@@ -168,7 +170,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 27, overhead_pct: 5 }, jobMoney: {}, allHours: [], repFilter: 'all', ph: { from: null, to: null, kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 27, overhead_pct: 5 }, jobMoney: {}, allHours: [], repFilter: 'all', ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -842,11 +844,11 @@
   function photoItems() {
     var p = S.ph, a = nyInstant(p.from).getTime(), b = nyInstant(addDays(p.to, 1)).getTime(), items = [];
     p.entries.forEach(function (e) {
-      if (e.clock_in_photo) items.push({ at: e.clock_in_at, kind: 'in', who: e.person_email, job: e.job_id, path: e.clock_in_photo, extra: '' });
-      if (e.clock_out_photo && e.clock_out_at) items.push({ at: e.clock_out_at, kind: 'out', who: e.person_email, job: e.job_id, path: e.clock_out_photo, extra: '' });
+      if (e.clock_in_photo) items.push({ at: e.clock_in_at, kind: 'in', who: e.person_email, job: e.job_id, path: e.clock_in_photo, extra: '', eid: e.id, shift: e.clock_in_at });
+      if (e.clock_out_photo && e.clock_out_at) items.push({ at: e.clock_out_at, kind: 'out', who: e.person_email, job: e.job_id, path: e.clock_out_photo, extra: '', eid: e.id, shift: e.clock_in_at });
     });
     S.vanChecks.forEach(function (c) { items.push({ at: c.checked_at, kind: 'van', who: c.person_email, job: c.job_id, path: c.photo, extra: c.missing ? c.missing + ' missing' : '' }); });
-    S.receipts.forEach(function (x) { items.push({ at: x.created_at, kind: 'receipt', who: x.person_email, job: x.job_id, path: x.photo, extra: money2(x.amount) + ' ' + x.category }); });
+    S.receipts.forEach(function (x) { items.push({ at: x.created_at, kind: 'receipt', who: x.person_email, job: x.job_id, path: x.photo, amount: x.amount, extra: money2(x.amount) + ' ' + x.category }); });
     return items.filter(function (i) {
       var tm = new Date(i.at).getTime();
       return tm >= a && tm < b && (p.kind === 'all' || i.kind === p.kind) && (!p.who || i.who === p.who) && (!p.job || (p.job === 'none' ? !i.job : i.job === p.job));
@@ -865,40 +867,71 @@
     if (!isOwner()) return el('div', { class: 'card', text: 'Photos are for Paul only.' });
     var p = S.ph, t = nyDate();
     if (!p.from) { p.to = t; p.from = addDays(t, -6); }
-    var items = photoItems(), show = items.slice(0, p.shown), counts = { in: 0, out: 0, van: 0, receipt: 0 };
+    var items = photoItems(), counts = { in: 0, out: 0, van: 0, receipt: 0 };
     items.forEach(function (i) { counts[i.kind]++; });
-    setTimeout(function () { photoLinks(show.map(function (i) { return i.path; })); }, 0);
+
+    // Lay the pictures out: by job (clock in and out, then the van, then receipts) or by day.
+    var ops = [];
+    if (p.group === 'day') {
+      var lastDay = null;
+      items.forEach(function (i) { var day = nyDate(new Date(i.at)); if (day !== lastDay) { lastDay = day; ops.push({ head: dayLabel(day, true) + (day === t ? ' (today)' : ''), cls: 'pday' }); } ops.push({ item: i }); });
+    } else {
+      var groups = {}, order = [];
+      items.forEach(function (i) { var k = i.job || ''; if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
+      order.sort(function (x, y) { return (x === '') - (y === ''); }); // jobs with the newest pictures first, "no job" last
+      order.forEach(function (k) {
+        var g = groups[k], j = k ? jobById(k) : null;
+        var clock = g.filter(function (i) { return i.kind === 'in' || i.kind === 'out'; }), van = g.filter(function (i) { return i.kind === 'van'; }), rec = g.filter(function (i) { return i.kind === 'receipt'; });
+        // each shift's clock in sits next to its clock out, newest shift first
+        clock.sort(function (x, y) { if (x.eid !== y.eid) return x.shift < y.shift ? 1 : x.shift > y.shift ? -1 : (x.eid < y.eid ? 1 : -1); return x.kind === 'in' ? -1 : 1; });
+        ops.push({ head: k ? jobName(k) : 'Shop / no job', cls: 'pjob', tag: j ? STATUS[j.status] : null, note: (g.length === 1 ? '1 picture' : g.length + ' pictures') });
+        if (clock.length) { ops.push({ head: 'Clock in and clock out (' + clock.length + ')', cls: 'psub' }); clock.forEach(function (i) { ops.push({ item: i }); }); }
+        if (van.length) { ops.push({ head: 'Van at close-out (' + van.length + ')', cls: 'psub' }); van.forEach(function (i) { ops.push({ item: i }); }); }
+        if (rec.length) { ops.push({ head: 'Receipts (' + rec.length + ', ' + money2(rec.reduce(function (m, i) { return m + Number(i.amount || 0); }, 0)) + ')', cls: 'psub' }); rec.forEach(function (i) { ops.push({ item: i }); }); }
+      });
+    }
+    var show = [], n = 0;
+    for (var q = 0; q < ops.length; q++) { if (ops[q].item) { if (n >= p.shown) break; n++; } show.push(ops[q]); }
+    while (show.length && !show[show.length - 1].item) show.pop(); // no heading left hanging with nothing under it
+    setTimeout(function () { photoLinks(show.filter(function (o) { return o.item; }).map(function (o) { return o.item.path; })); }, 0);
+
     function range(from, to) { p.from = from; p.to = to; p.shown = 48; loadAll(); }
+    function pick(key, opts) { var x = el('select', { onchange: function () { p[key] = x.value; p.shown = 48; render(); } }, opts.map(function (o) { return el('option', { value: o[0], text: o[1] }); })); x.value = p[key]; return x; }
     var d1 = el('input', { type: 'date', value: p.from, max: t, onchange: function () { if (d1.value) range(d1.value, d1.value > p.to ? d1.value : p.to); } });
     var d2 = el('input', { type: 'date', value: p.to, max: t, onchange: function () { if (d2.value) range(d2.value < p.from ? d2.value : p.from, d2.value); } });
-    var kind = el('select', { onchange: function () { p.kind = kind.value; p.shown = 48; render(); } }, [el('option', { value: 'all', text: 'Every kind' })].concat(Object.keys(PKIND).map(function (k) { return el('option', { value: k, text: PKIND[k] }); })));
-    kind.value = p.kind;
-    var who = el('select', { onchange: function () { p.who = who.value; p.shown = 48; render(); } }, [el('option', { value: '', text: 'Everyone' })].concat(S.team.map(function (u) { return el('option', { value: u.email, text: person(u.email) + (u.active ? '' : ' (switched off)') }); })));
-    who.value = p.who;
-    var job = el('select', { onchange: function () { p.job = job.value; p.shown = 48; render(); } }, [el('option', { value: '', text: 'Every job' }), el('option', { value: 'none', text: 'Shop / no job' })].concat(S.jobs.map(function (j) { return el('option', { value: j.id, text: j.name }); })));
-    job.value = p.job;
     var out = [el('div', { class: 'card' }, [
       el('h2', { text: 'Photos' }),
-      el('div', { class: 'sub', text: 'Every picture taken in the app: faces at clock in and clock out, the van at close-out, and receipts. Only you can open this tab.' }),
+      el('div', { class: 'sub', text: 'Every picture taken in the app, job by job: faces at clock in and clock out, then the van at close-out, then receipts. Only you can open this tab.' }),
       el('div', { class: 'row', style: 'margin-top:0' }, [
         el('button', { class: 'b alt sm', text: 'Today', onclick: function () { range(t, t); } }),
         el('button', { class: 'b alt sm', text: 'Last 7 days', onclick: function () { range(addDays(t, -6), t); } }),
         el('button', { class: 'b alt sm', text: 'Last 30 days', onclick: function () { range(addDays(t, -29), t); } })
       ]),
-      el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'From' }), d1]), el('div', { class: 'f' }, [el('label', { text: 'To' }), d2]), el('div', { class: 'f' }, [el('label', { text: 'Kind' }), kind]), el('div', { class: 'f' }, [el('label', { text: 'Who' }), who]), el('div', { class: 'f' }, [el('label', { text: 'Job' }), job])]),
+      el('div', { class: 'row' }, [
+        el('div', { class: 'f' }, [el('label', { text: 'From' }), d1]), el('div', { class: 'f' }, [el('label', { text: 'To' }), d2]),
+        el('div', { class: 'f' }, [el('label', { text: 'Sorted by' }), pick('group', [['job', 'Job'], ['day', 'Day']])]),
+        el('div', { class: 'f' }, [el('label', { text: 'Kind' }), pick('kind', [['all', 'Every kind']].concat(Object.keys(PKIND).map(function (k) { return [k, PKIND[k]]; })))]),
+        el('div', { class: 'f' }, [el('label', { text: 'Who' }), pick('who', [['', 'Everyone']].concat(S.team.map(function (u) { return [u.email, person(u.email) + (u.active ? '' : ' (switched off)')]; })))]),
+        el('div', { class: 'f' }, [el('label', { text: 'Job' }), pick('job', [['', 'Every job'], ['none', 'Shop / no job']].concat(S.jobs.map(function (j) { return [j.id, j.name]; })))])
+      ]),
       el('div', { style: 'margin-top:12px;font-weight:600', text: items.length ? (items.length === 1 ? '1 picture' : items.length + ' pictures') + ': ' + counts.in + ' clock in, ' + counts.out + ' clock out, ' + counts.van + ' van, ' + counts.receipt + (counts.receipt === 1 ? ' receipt' : ' receipts') : 'No pictures match.' })
     ])];
-    var lastDay = null, grid = null;
-    show.forEach(function (i) {
-      var day = nyDate(new Date(i.at));
-      if (day !== lastDay) { lastDay = day; out.push(el('div', { class: 'pday', text: dayLabel(day, true) + (day === t ? ' (today)' : '') })); grid = el('div', { class: 'pgrid' }); out.push(grid); }
-      var url = p.urls[i.path], cap = person(i.who) + ', ' + PKIND[i.kind].toLowerCase() + ', ' + dayLabel(day) + ' ' + timeLabel(i.at) + (i.job ? ', ' + jobName(i.job) : '') + (i.extra ? ', ' + i.extra : '');
+    var grid = null;
+    show.forEach(function (o) {
+      if (!o.item) {
+        grid = null;
+        out.push(el('div', { class: o.cls }, [o.head, o.tag ? ' ' : null, o.tag ? el('span', { class: 'tag ' + o.tag[1], text: o.tag[0] }) : null, o.note ? el('span', { class: 'sub', style: 'margin:0 0 0 8px;font-weight:400', text: o.note }) : null]));
+        return;
+      }
+      var i = o.item, day = nyDate(new Date(i.at)), url = p.urls[i.path];
+      var cap = person(i.who) + ', ' + PKIND[i.kind].toLowerCase() + ', ' + dayLabel(day) + ' ' + timeLabel(i.at) + (i.job ? ', ' + jobName(i.job) : '') + (i.extra ? ', ' + i.extra : '');
+      if (!grid) { grid = el('div', { class: 'pgrid' }); out.push(grid); }
       grid.appendChild(el('button', { class: 'ptile', type: 'button', title: cap, onclick: function () { if (url) { S.viewer = { url: url, caption: cap }; render(); } } }, [
         url ? el('img', { class: 'pic', src: url, loading: 'lazy', alt: cap }) : el('div', { class: 'pic' }),
-        el('div', { class: 'cap' }, [el('b', { text: person(i.who) }), el('span', { text: PKIND[i.kind] + ' · ' + timeLabel(i.at) }), el('span', { text: i.job ? jobName(i.job) : 'Shop / no job' }), i.extra ? el('span', { text: i.extra }) : null])
+        el('div', { class: 'cap' }, [el('b', { text: person(i.who) }), el('span', { text: PKIND[i.kind] }), el('span', { text: dayLabel(day) + ', ' + timeLabel(i.at) }), p.group === 'day' ? el('span', { text: i.job ? jobName(i.job) : 'Shop / no job' }) : null, i.extra ? el('span', { text: i.extra }) : null])
       ]));
     });
-    if (items.length > show.length) out.push(el('div', { style: 'text-align:center;margin:6px 0 20px' }, [el('button', { class: 'b alt', text: 'Show more (' + (items.length - show.length) + ' left)', onclick: function () { p.shown += 48; render(); } })]));
+    if (items.length > n) out.push(el('div', { style: 'text-align:center;margin:6px 0 20px' }, [el('button', { class: 'b alt', text: 'Show more (' + (items.length - n) + ' left)', onclick: function () { p.shown += 48; render(); } })]));
     return el('div', {}, out);
   }
 
