@@ -170,7 +170,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 25, overhead_pct: 5, van_cost_per_hour: 12.5 }, jobMoney: {}, jm: {}, allHours: [], repFilter: 'all', rep: { view: 'jobs', kind: 'month', off: 0 }, overhead: [], vehicles: [], maint: [], travel: [], reviews: [], ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, payOff: {}, rates: {}, settings: { default_hourly: 25, overhead_pct: 5, van_cost_per_hour: 12.5 }, jobMoney: {}, jm: {}, allHours: [], repFilter: 'all', rep: { view: 'jobs', kind: 'month', off: 0 }, overhead: [], vehicles: [], maint: [], travel: [], reviews: [], ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -622,12 +622,13 @@
   function keepRc() {
     var r = S.rc; if (!r) return;
     [['rcjob', 'job'], ['rcamount', 'amount'], ['rccat', 'cat'], ['rcvendor', 'vendor'], ['rcnote', 'note']].forEach(function (k) { var n = document.getElementById(k[0]); if (n) r[k[1]] = n.value; });
+    var mine = document.getElementById('rcmine'); if (mine) r.mine = mine.checked;
   }
   function startRc(jobId) {
     var t = nyDate(), mine = S.shifts.filter(function (s) { return s.work_date === t && s.person_email === S.me.email; }).map(function (s) { return s.job_id; });
     var live = S.jobs.filter(function (j) { return j.status !== 'cancelled'; }), pick = jobId || (S.open && S.open.job_id) || mine[0] || '';
     if (!live.some(function (j) { return j.id === pick; })) pick = openJobs().length === 1 ? openJobs()[0].id : '';
-    S.rc = { job: pick, amount: '', cat: 'Supplies', vendor: '', note: '', file: null, url: null, busy: false, err: null };
+    S.rc = { job: pick, amount: '', cat: 'Supplies', vendor: '', note: '', mine: !isOffice(), file: null, url: null, busy: false, err: null };
     S.msg = null; render();
   }
   function gotRcPhoto(file) {
@@ -648,18 +649,24 @@
     r.busy = true; r.err = null; render();
     var up = await uploadPhoto('receipt', r.file, 1800, 0.82);
     if (up.error) { r.busy = false; r.err = 'The picture did not go through. Check your signal and try again.'; render(); return; }
-    var res = await db.rpc('add_receipt', { p_job: r.job, p_photo: up.path, p_amount: amt, p_category: r.cat, p_vendor: r.vendor.trim() || null, p_note: r.note.trim() || null });
+    var res = await db.rpc('add_receipt', { p_job: r.job, p_photo: up.path, p_amount: amt, p_category: r.cat, p_vendor: r.vendor.trim() || null, p_note: r.note.trim() || null, p_out_of_pocket: !!r.mine });
     if (res.error) { r.busy = false; r.err = res.error.message || 'That did not work. Try again.'; render(); return; }
     var name = jobName(r.job);
     endRc(); S.selfWrite = Date.now();
-    S.msg = { kind: 'info', text: 'Receipt saved: ' + money2(amt) + ' for ' + name + '.' };
+    S.msg = { kind: 'info', text: 'Receipt saved: ' + money2(amt) + ' for ' + name + '.' + (r.mine ? ' It is on the list to be paid back to you.' : '') };
     await loadAll();
+  }
+  function isOwed(x) { return x.out_of_pocket !== false && !x.reimbursed_on; }
+  function payTag(x) {
+    if (x.out_of_pocket === false) return el('span', { class: 'tag new', text: 'Company paid' });
+    if (x.reimbursed_on) return el('span', { class: 'tag ok', text: 'Paid back ' + dayLabel(x.reimbursed_on) + (x.check_no ? ', check ' + x.check_no : '') });
+    return el('span', { class: 'tag flag', text: 'Owed to ' + person(x.person_email) });
   }
   function receiptTable(list, withJob) {
     async function drop(x) { var d = await db.from('receipts').delete().eq('id', x.id); if (d.error) { fail(d.error); return; } await loadAll(); }
     var total = list.reduce(function (t, x) { return t + Number(x.amount); }, 0);
     return el('div', { class: 'scroll' }, [el('table', {}, [
-      el('thead', {}, [el('tr', {}, ['Day', 'Added by'].concat(withJob ? ['Job'] : []).concat(['What for']).map(function (h) { return el('th', { text: h }); }).concat([el('th', { class: 'r', text: 'Amount' }), el('th', { text: 'Picture' }), isOffice() ? el('th', { text: '' }) : null]))]),
+      el('thead', {}, [el('tr', {}, ['Day', 'Added by'].concat(withJob ? ['Job'] : []).concat(['What for']).map(function (h) { return el('th', { text: h }); }).concat([el('th', { class: 'r', text: 'Amount' }), el('th', { text: 'Paid back?' }), el('th', { text: 'Picture' }), isOffice() ? el('th', { text: '' }) : null]))]),
       el('tbody', {}, list.map(function (x) {
         return el('tr', {}, [
           el('td', { class: 'nw', text: dayLabel(x.spent_on) }),
@@ -667,10 +674,11 @@
           withJob ? el('td', { text: jobName(x.job_id) }) : null,
           el('td', { text: x.category + (x.vendor ? ', ' + x.vendor : '') + (x.note ? ' (' + x.note + ')' : '') }),
           el('td', { class: 'r nw', text: money2(x.amount) }),
+          el('td', {}, [payTag(x)]),
           el('td', { class: 'nw' }, [photoBtn(x.photo, 'See receipt', money2(x.amount) + ' ' + x.category + ', added by ' + person(x.person_email))]),
           isOffice() ? el('td', {}, [el('button', { class: 'b no sm', text: 'Remove', onclick: function () { drop(x); } })]) : null
         ]);
-      }).concat(list.length > 1 ? [el('tr', { class: 'tot' }, [el('td', { colspan: withJob ? '4' : '3', text: 'Total' }), el('td', { class: 'r', text: money2(total) }), el('td', { colspan: isOffice() ? '2' : '1' })])] : []))
+      }).concat(list.length > 1 ? [el('tr', { class: 'tot' }, [el('td', { colspan: withJob ? '4' : '3', text: 'Total' }), el('td', { class: 'r', text: money2(total) }), el('td', { colspan: isOffice() ? '3' : '2' })])] : []))
     ])]);
   }
   function receiptCard() {
@@ -681,6 +689,14 @@
         el('h2', { text: 'Receipts' }),
         el('div', { class: 'sub', text: 'Bought something for a job? Add a picture or screenshot of the receipt and the total.' }),
         mine.length ? el('div', { class: 'okbox', text: 'You added ' + (mine.length === 1 ? '1 receipt' : mine.length + ' receipts') + ' today, ' + money2(mine.reduce(function (s, x) { return s + Number(x.amount); }, 0)) + ' in all.' }) : null,
+        (function () {
+          var all = S.receipts.filter(function (x) { return x.person_email === S.me.email && x.out_of_pocket !== false; }), due = all.filter(isOwed);
+          if (!all.length) return null;
+          return el('div', {}, [
+            el('div', { class: 'jobmeta', style: 'margin-bottom:8px' }, due.length ? ['You are owed ', el('b', { text: money2(due.reduce(function (s, x) { return s + Number(x.amount); }, 0)) }), ' for ' + (due.length === 1 ? '1 receipt.' : due.length + ' receipts.')] : ['Everything you paid for has been paid back.']),
+            el('details', { class: 'fold', style: 'margin:0 0 10px' }, [el('summary', { text: 'My receipts (' + all.length + ')' }), receiptTable(all.slice(0, 40), true)])
+          ]);
+        })(),
         el('button', { class: 'b', text: 'Add a receipt', onclick: function () { startRc(null); } })
       ]);
     }
@@ -703,12 +719,61 @@
         el('div', { class: 'f' }, [el('label', { for: 'rcvendor', text: 'Where from (optional)' }), el('input', { id: 'rcvendor', type: 'text', placeholder: 'Store or company', value: r.vendor, disabled: r.busy ? 'disabled' : null })]),
         el('div', { class: 'f w' }, [el('label', { for: 'rcnote', text: 'Note (optional)' }), el('input', { id: 'rcnote', type: 'text', value: r.note, disabled: r.busy ? 'disabled' : null })])
       ]),
+      el('label', { class: 'tick', style: 'margin-top:12px' }, [el('input', { type: 'checkbox', id: 'rcmine', checked: !!r.mine, disabled: r.busy ? 'disabled' : null }), el('span', { text: 'I paid for this myself and need paying back' })]),
       r.err ? el('div', { class: 'msg err', style: 'margin:12px 0 0', text: r.err }) : null,
       el('div', { class: 'row' }, [
         el('button', { class: 'b ok', disabled: r.busy ? 'disabled' : null, text: r.busy ? 'Saving…' : 'Save the receipt', onclick: saveRc }),
         r.busy ? null : el('button', { class: 'b alt', text: 'Cancel', onclick: function () { endRc(); render(); } })
       ])
     ]);
+  }
+
+  // ---- Paybacks (owner and office): receipts people paid for themselves, until a check pays them back ----
+  function viewPay() {
+    var t = nyDate(), list = S.receipts.filter(isOwed), by = {}, order = [], total = 0;
+    list.forEach(function (x) { if (!by[x.person_email]) { by[x.person_email] = []; order.push(x.person_email); } by[x.person_email].push(x); total += Number(x.amount); });
+    order.sort(function (a, b) { return person(a).localeCompare(person(b)); });
+    var paid = S.receipts.filter(function (x) { return x.out_of_pocket !== false && x.reimbursed_on; }).sort(function (a, b) { return a.reimbursed_on < b.reimbursed_on ? 1 : -1; }).slice(0, 60);
+    async function undo(x) { var r = await db.rpc('unmark_receipt_paid', { p_id: x.id }); if (r.error) { fail(r.error); return; } S.msg = null; await loadAll(); }
+    var out = [el('div', { class: 'card' }, [
+      el('h2', { text: 'Receipts to pay back' }),
+      el('div', { class: 'sub', style: 'margin-bottom:0', text: 'What people paid out of their own pocket for a job. Each receipt stays here until you record the check that paid it back.' }),
+      el('div', { class: 'jobmeta', style: 'font-size:18px;margin-top:8px' }, list.length ? ['Owed in all: ', el('b', { text: money2(total) }), ' to ' + (order.length === 1 ? '1 person' : order.length + ' people')] : ['Nobody is owed anything.'])
+    ])];
+    order.forEach(function (m) {
+      var rows = by[m];
+      function picked() { return rows.filter(function (x) { return !S.payOff[x.id]; }); }
+      function sumText() { var pk = picked(); return 'Ticked: ' + money2(pk.reduce(function (s, x) { return s + Number(x.amount); }, 0)) + ' (' + (pk.length === 1 ? '1 receipt' : pk.length + ' receipts') + ')'; }
+      var sum = el('div', { style: 'font-weight:600;margin-top:10px', text: sumText() });
+      var no = el('input', { type: 'text', inputmode: 'numeric', placeholder: 'For example 1042' }), date = el('input', { type: 'date', value: t, max: t });
+      async function pay() {
+        var pk = picked();
+        if (!pk.length) { say('err', 'Tick at least one receipt for ' + person(m) + '.'); return; }
+        if (!date.value) { say('err', 'Give the date on the check.'); return; }
+        var amount = pk.reduce(function (s, x) { return s + Number(x.amount); }, 0);
+        var r = await db.rpc('mark_receipts_paid', { p_ids: pk.map(function (x) { return x.id; }), p_check: no.value.trim() || null, p_date: date.value });
+        if (r.error) { fail(r.error); return; }
+        S.msg = { kind: 'info', text: 'Recorded: ' + money2(amount) + ' paid back to ' + person(m) + (no.value.trim() ? ' with check ' + no.value.trim() : '') + '.' };
+        await loadAll();
+      }
+      out.push(el('div', { class: 'card' }, [
+        el('h2', { text: person(m) + ': ' + money2(rows.reduce(function (s, x) { return s + Number(x.amount); }, 0)) + ' owed' }),
+        el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Pay' }), el('th', { text: 'Day' }), el('th', { text: 'Job' }), el('th', { text: 'What for' }), el('th', { class: 'r', text: 'Amount' }), el('th', { text: 'Picture' })])]),
+          el('tbody', {}, rows.map(function (x) {
+            var cb = el('input', { type: 'checkbox', checked: !S.payOff[x.id], style: 'width:22px;height:22px', 'aria-label': 'Include the ' + money2(x.amount) + ' receipt', onchange: function () { S.payOff[x.id] = !cb.checked; sum.textContent = sumText(); } });
+            return el('tr', {}, [el('td', {}, [cb]), el('td', { class: 'nw', text: dayLabel(x.spent_on) }), el('td', { text: jobName(x.job_id) }), el('td', { text: x.category + (x.vendor ? ', ' + x.vendor : '') + (x.note ? ' (' + x.note + ')' : '') }), el('td', { class: 'r nw', text: money2(x.amount) }), el('td', { class: 'nw' }, [photoBtn(x.photo, 'See receipt', money2(x.amount) + ' ' + x.category + ', paid by ' + person(m))])]);
+          }))
+        ])]),
+        sum,
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Check number' }), no]), el('div', { class: 'f' }, [el('label', { text: 'Date on the check' }), date]), el('button', { class: 'b ok', text: 'Record the check', onclick: pay })])
+      ]));
+    });
+    if (paid.length) out.push(el('details', { class: 'fold' }, [el('summary', { text: 'Already paid back (' + paid.length + ')' }), el('div', { class: 'card' }, [el('div', { class: 'scroll' }, [el('table', {}, [
+      el('thead', {}, [el('tr', {}, [el('th', { text: 'Paid back' }), el('th', { text: 'Check' }), el('th', { text: 'Who' }), el('th', { text: 'Job' }), el('th', { text: 'What for' }), el('th', { class: 'r', text: 'Amount' }), el('th', { text: '' })])]),
+      el('tbody', {}, paid.map(function (x) { return el('tr', {}, [el('td', { class: 'nw', text: dayLabel(x.reimbursed_on) }), el('td', { text: x.check_no || '' }), el('td', { text: person(x.person_email) }), el('td', { text: jobName(x.job_id) }), el('td', { text: x.category + (x.vendor ? ', ' + x.vendor : '') }), el('td', { class: 'r nw', text: money2(x.amount) }), el('td', {}, [el('button', { class: 'b alt sm', text: 'Undo', onclick: function () { undo(x); } })])]); }))
+    ])])])]));
+    return el('div', {}, out);
   }
 
   // ---- Reports (owner only): job costs, projections, business totals, overhead, vans ----
@@ -1690,15 +1755,15 @@
   // ---- frame ----
   function viewMain() {
     var tabs;
-    if (isOffice()) tabs = [['board', 'Crew today'], ['jobs', 'Jobs'], ['schedule', 'Schedule'], ['times', 'Timesheets']].concat(isOwner() ? [['reports', 'Reports'], ['photos', 'Photos']] : []).concat([['van', 'Van list'], ['people', 'People'], ['today', 'My clock']]);
+    if (isOffice()) tabs = [['board', 'Crew today'], ['jobs', 'Jobs'], ['schedule', 'Schedule'], ['times', 'Timesheets'], ['pay', 'Paybacks']].concat(isOwner() ? [['reports', 'Reports'], ['photos', 'Photos']] : []).concat([['van', 'Van list'], ['people', 'People'], ['today', 'My clock']]);
     else if (isLead()) tabs = [['today', 'My day'], ['board', 'Crew today'], ['schedule', 'Schedule'], ['jobs', 'Jobs'], ['times', 'Timesheets']];
     else tabs = [['today', 'My day'], ['schedule', 'Schedule'], ['times', 'My hours']];
     if (!tabs.some(function (t) { return t[0] === S.tab; })) S.tab = tabs[0][0];
-    var onClock = isLead() ? S.dayEntries.filter(function (e) { return !e.clock_out_at; }).length : 0;
-    var body = S.tab === 'today' ? viewToday() : S.tab === 'board' ? viewBoard() : S.tab === 'schedule' ? viewSchedule() : S.tab === 'jobs' ? viewJobs() : S.tab === 'times' ? viewTimes() : S.tab === 'van' ? viewVan() : S.tab === 'reports' ? viewReports() : S.tab === 'photos' ? viewPhotos() : viewPeople();
+    var onClock = isLead() ? S.dayEntries.filter(function (e) { return !e.clock_out_at; }).length : 0, owedN = isOffice() ? S.receipts.filter(isOwed).length : 0;
+    var body = S.tab === 'today' ? viewToday() : S.tab === 'board' ? viewBoard() : S.tab === 'schedule' ? viewSchedule() : S.tab === 'jobs' ? viewJobs() : S.tab === 'times' ? viewTimes() : S.tab === 'van' ? viewVan() : S.tab === 'reports' ? viewReports() : S.tab === 'photos' ? viewPhotos() : S.tab === 'pay' ? viewPay() : viewPeople();
     return el('main', {}, [
       el('nav', {}, tabs.map(function (t) {
-        return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.form = null; endClock(); endVan(); endRc(); loadAll(); } }, [t[1], t[0] === 'board' && onClock ? el('span', { class: 'n', text: String(onClock) }) : null]);
+        return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.form = null; endClock(); endVan(); endRc(); loadAll(); } }, [t[1], t[0] === 'board' && onClock ? el('span', { class: 'n', text: String(onClock) }) : null, t[0] === 'pay' && owedN ? el('span', { class: 'n', text: String(owedN) }) : null]);
       })),
       el('div', { id: 'pending', class: 'msg info', style: S.pending ? null : 'display:none' }, ['There are new changes. ', el('button', { class: 'linkbtn', text: 'Show them', onclick: function () { S.form = null; loadAll(); } })]),
       msgBox(),
