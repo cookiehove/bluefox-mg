@@ -74,6 +74,14 @@
   .vt input { width:26px; height:26px; }
   .vancount { font-weight:600; margin:10px 0 4px; }
   img.shot2 { display:block; max-width:100%; max-height:280px; margin:8px 0; border-radius:10px; border:1px solid var(--line); }
+  .pgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin:8px 0 16px; }
+  .ptile { border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; cursor:pointer; padding:0; text-align:left; font:inherit; color:inherit; display:block; width:100%; }
+  .ptile:hover { border-color:var(--navy); }
+  .ptile .pic { display:block; width:100%; aspect-ratio:1 / 1; object-fit:cover; background:#e9edf2; }
+  .ptile .cap { padding:7px 9px 9px; font-size:13px; line-height:1.35; }
+  .ptile .cap b { display:block; font-size:14px; }
+  .ptile .cap span { display:block; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pday { font-size:16px; font-weight:600; margin:14px 0 0; }
   .vh { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; }
 
   /* the clock */
@@ -160,7 +168,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 27, overhead_pct: 5 }, jobMoney: {}, allHours: [], repFilter: 'all', form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 27, overhead_pct: 5 }, jobMoney: {}, allHours: [], repFilter: 'all', ph: { from: null, to: null, kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -291,6 +299,10 @@
       q.settings = db.from('report_settings').select('*').limit(1);
       q.jobMoney = db.from('job_money').select('*');
       q.allHours = db.from('time_entries').select('job_id, person_email, clock_in_at, clock_out_at').limit(20000);
+      if (S.tab === 'photos') {
+        if (!S.ph.from) { S.ph.to = t; S.ph.from = addDays(t, -6); }
+        q.phEntries = db.from('time_entries').select('id, person_email, job_id, clock_in_at, clock_in_photo, clock_out_at, clock_out_photo').gte('clock_in_at', nyInstant(addDays(S.ph.from, -1)).toISOString()).lt('clock_in_at', nyInstant(addDays(S.ph.to, 1)).toISOString()).order('clock_in_at', { ascending: false }).limit(3000);
+      }
     }
     var keys = Object.keys(q), got = await Promise.all(keys.map(function (k) { return q[k]; })), r = {};
     for (var i = 0; i < keys.length; i++) { if (got[i].error) { fail(got[i].error); return; } r[keys[i]] = got[i].data || []; }
@@ -305,6 +317,7 @@
       if (r.settings[0]) S.settings = r.settings[0];
       S.jobMoney = {}; r.jobMoney.forEach(function (x) { S.jobMoney[x.job_id] = x.price; });
       S.allHours = r.allHours;
+      if (r.phEntries) S.ph.entries = r.phEntries;
     }
     if (r.day) { S.dayEntries = r.day; S.hoursRows = r.hours; S.timesEntries = r.times; }
     if (r.bids) S.bids = r.bids;
@@ -824,6 +837,71 @@
     ]));
   }
 
+  // ---- Photos (owner only): every picture anyone has taken, by day ----
+  var PKIND = { in: 'Clock in', out: 'Clock out', van: 'Van at close-out', receipt: 'Receipt' };
+  function photoItems() {
+    var p = S.ph, a = nyInstant(p.from).getTime(), b = nyInstant(addDays(p.to, 1)).getTime(), items = [];
+    p.entries.forEach(function (e) {
+      if (e.clock_in_photo) items.push({ at: e.clock_in_at, kind: 'in', who: e.person_email, job: e.job_id, path: e.clock_in_photo, extra: '' });
+      if (e.clock_out_photo && e.clock_out_at) items.push({ at: e.clock_out_at, kind: 'out', who: e.person_email, job: e.job_id, path: e.clock_out_photo, extra: '' });
+    });
+    S.vanChecks.forEach(function (c) { items.push({ at: c.checked_at, kind: 'van', who: c.person_email, job: c.job_id, path: c.photo, extra: c.missing ? c.missing + ' missing' : '' }); });
+    S.receipts.forEach(function (x) { items.push({ at: x.created_at, kind: 'receipt', who: x.person_email, job: x.job_id, path: x.photo, extra: money2(x.amount) + ' ' + x.category }); });
+    return items.filter(function (i) {
+      var tm = new Date(i.at).getTime();
+      return tm >= a && tm < b && (p.kind === 'all' || i.kind === p.kind) && (!p.who || i.who === p.who) && (!p.job || (p.job === 'none' ? !i.job : i.job === p.job));
+    }).sort(function (x, y) { return x.at < y.at ? 1 : x.at > y.at ? -1 : 0; });
+  }
+  // Pictures sit in a private store, so each one needs a short-lived link before it can be shown.
+  async function photoLinks(paths) {
+    var p = S.ph, need = paths.filter(function (x) { return !p.urls[x] && !p.asked[x]; });
+    if (!need.length) return;
+    need.forEach(function (x) { p.asked[x] = true; });
+    var r = await db.storage.from('clock-photos').createSignedUrls(need, 3600);
+    (r.data || []).forEach(function (d) { if (d && d.signedUrl && d.path) p.urls[d.path] = d.signedUrl; });
+    if (S.tab === 'photos' && !busy()) render();
+  }
+  function viewPhotos() {
+    if (!isOwner()) return el('div', { class: 'card', text: 'Photos are for Paul only.' });
+    var p = S.ph, t = nyDate();
+    if (!p.from) { p.to = t; p.from = addDays(t, -6); }
+    var items = photoItems(), show = items.slice(0, p.shown), counts = { in: 0, out: 0, van: 0, receipt: 0 };
+    items.forEach(function (i) { counts[i.kind]++; });
+    setTimeout(function () { photoLinks(show.map(function (i) { return i.path; })); }, 0);
+    function range(from, to) { p.from = from; p.to = to; p.shown = 48; loadAll(); }
+    var d1 = el('input', { type: 'date', value: p.from, max: t, onchange: function () { if (d1.value) range(d1.value, d1.value > p.to ? d1.value : p.to); } });
+    var d2 = el('input', { type: 'date', value: p.to, max: t, onchange: function () { if (d2.value) range(d2.value < p.from ? d2.value : p.from, d2.value); } });
+    var kind = el('select', { onchange: function () { p.kind = kind.value; p.shown = 48; render(); } }, [el('option', { value: 'all', text: 'Every kind' })].concat(Object.keys(PKIND).map(function (k) { return el('option', { value: k, text: PKIND[k] }); })));
+    kind.value = p.kind;
+    var who = el('select', { onchange: function () { p.who = who.value; p.shown = 48; render(); } }, [el('option', { value: '', text: 'Everyone' })].concat(S.team.map(function (u) { return el('option', { value: u.email, text: person(u.email) + (u.active ? '' : ' (switched off)') }); })));
+    who.value = p.who;
+    var job = el('select', { onchange: function () { p.job = job.value; p.shown = 48; render(); } }, [el('option', { value: '', text: 'Every job' }), el('option', { value: 'none', text: 'Shop / no job' })].concat(S.jobs.map(function (j) { return el('option', { value: j.id, text: j.name }); })));
+    job.value = p.job;
+    var out = [el('div', { class: 'card' }, [
+      el('h2', { text: 'Photos' }),
+      el('div', { class: 'sub', text: 'Every picture taken in the app: faces at clock in and clock out, the van at close-out, and receipts. Only you can open this tab.' }),
+      el('div', { class: 'row', style: 'margin-top:0' }, [
+        el('button', { class: 'b alt sm', text: 'Today', onclick: function () { range(t, t); } }),
+        el('button', { class: 'b alt sm', text: 'Last 7 days', onclick: function () { range(addDays(t, -6), t); } }),
+        el('button', { class: 'b alt sm', text: 'Last 30 days', onclick: function () { range(addDays(t, -29), t); } })
+      ]),
+      el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'From' }), d1]), el('div', { class: 'f' }, [el('label', { text: 'To' }), d2]), el('div', { class: 'f' }, [el('label', { text: 'Kind' }), kind]), el('div', { class: 'f' }, [el('label', { text: 'Who' }), who]), el('div', { class: 'f' }, [el('label', { text: 'Job' }), job])]),
+      el('div', { style: 'margin-top:12px;font-weight:600', text: items.length ? (items.length === 1 ? '1 picture' : items.length + ' pictures') + ': ' + counts.in + ' clock in, ' + counts.out + ' clock out, ' + counts.van + ' van, ' + counts.receipt + (counts.receipt === 1 ? ' receipt' : ' receipts') : 'No pictures match.' })
+    ])];
+    var lastDay = null, grid = null;
+    show.forEach(function (i) {
+      var day = nyDate(new Date(i.at));
+      if (day !== lastDay) { lastDay = day; out.push(el('div', { class: 'pday', text: dayLabel(day, true) + (day === t ? ' (today)' : '') })); grid = el('div', { class: 'pgrid' }); out.push(grid); }
+      var url = p.urls[i.path], cap = person(i.who) + ', ' + PKIND[i.kind].toLowerCase() + ', ' + dayLabel(day) + ' ' + timeLabel(i.at) + (i.job ? ', ' + jobName(i.job) : '') + (i.extra ? ', ' + i.extra : '');
+      grid.appendChild(el('button', { class: 'ptile', type: 'button', title: cap, onclick: function () { if (url) { S.viewer = { url: url, caption: cap }; render(); } } }, [
+        url ? el('img', { class: 'pic', src: url, loading: 'lazy', alt: cap }) : el('div', { class: 'pic' }),
+        el('div', { class: 'cap' }, [el('b', { text: person(i.who) }), el('span', { text: PKIND[i.kind] + ' · ' + timeLabel(i.at) }), el('span', { text: i.job ? jobName(i.job) : 'Shop / no job' }), i.extra ? el('span', { text: i.extra }) : null])
+      ]));
+    });
+    if (items.length > show.length) out.push(el('div', { style: 'text-align:center;margin:6px 0 20px' }, [el('button', { class: 'b alt', text: 'Show more (' + (items.length - show.length) + ' left)', onclick: function () { p.shown += 48; render(); } })]));
+    return el('div', {}, out);
+  }
+
   // ---- My day ----
   function shiftBlock(s) {
     var j = jobById(s.job_id) || {};
@@ -1220,12 +1298,12 @@
   // ---- frame ----
   function viewMain() {
     var tabs;
-    if (isOffice()) tabs = [['board', 'Crew today'], ['jobs', 'Jobs'], ['schedule', 'Schedule'], ['times', 'Timesheets']].concat(isOwner() ? [['reports', 'Reports']] : []).concat([['van', 'Van list'], ['people', 'People'], ['today', 'My clock']]);
+    if (isOffice()) tabs = [['board', 'Crew today'], ['jobs', 'Jobs'], ['schedule', 'Schedule'], ['times', 'Timesheets']].concat(isOwner() ? [['reports', 'Reports'], ['photos', 'Photos']] : []).concat([['van', 'Van list'], ['people', 'People'], ['today', 'My clock']]);
     else if (isLead()) tabs = [['today', 'My day'], ['board', 'Crew today'], ['schedule', 'Schedule'], ['jobs', 'Jobs'], ['times', 'Timesheets']];
     else tabs = [['today', 'My day'], ['schedule', 'Schedule'], ['times', 'My hours']];
     if (!tabs.some(function (t) { return t[0] === S.tab; })) S.tab = tabs[0][0];
     var onClock = isLead() ? S.dayEntries.filter(function (e) { return !e.clock_out_at; }).length : 0;
-    var body = S.tab === 'today' ? viewToday() : S.tab === 'board' ? viewBoard() : S.tab === 'schedule' ? viewSchedule() : S.tab === 'jobs' ? viewJobs() : S.tab === 'times' ? viewTimes() : S.tab === 'van' ? viewVan() : S.tab === 'reports' ? viewReports() : viewPeople();
+    var body = S.tab === 'today' ? viewToday() : S.tab === 'board' ? viewBoard() : S.tab === 'schedule' ? viewSchedule() : S.tab === 'jobs' ? viewJobs() : S.tab === 'times' ? viewTimes() : S.tab === 'van' ? viewVan() : S.tab === 'reports' ? viewReports() : S.tab === 'photos' ? viewPhotos() : viewPeople();
     return el('main', {}, [
       el('nav', {}, tabs.map(function (t) {
         return el('button', { class: S.tab === t[0] ? 'on' : null, onclick: function () { S.tab = t[0]; S.msg = null; S.form = null; endClock(); endVan(); endRc(); loadAll(); } }, [t[1], t[0] === 'board' && onClock ? el('span', { class: 'n', text: String(onClock) }) : null]);
