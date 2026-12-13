@@ -598,6 +598,48 @@
     return el('details', { class: 'fold' }, [el('summary', {}, [title, count ? el('span', { class: 'cnt', text: ' (' + count + ')' }) : null])].concat(kids));
   }
   function bullets(items) { return el('ul', {}, items.map(function (t) { return el('li', { text: typeof t === 'string' ? t : JSON.stringify(t) }); })); }
+  // Everything the approval card showed, read-only, so an approved bid can be checked again before it is sent in PlanHub.
+  function reviewBlock(b) {
+    var d = b.details || {}, lg = d.settle_log || {};
+    var all = addOns(b), incSum = addOnSum(all);
+    var total = (b.submitted_bid !== null && b.submitted_bid !== undefined) ? Number(b.submitted_bid) : toNum(b.recommended_bid);
+    var base = toNum(lg.cleaning_price);
+    if (base === null && total !== null) base = Math.round((total - incSum) * 100) / 100;
+    var sqft = b.total_sqft ? Number(b.total_sqft) : 0;
+    var pr = base ? profitAt(b, base) : null;
+    var crewText = (b.crew_size ? b.crew_size + ' people' : '') + (b.work_days ? ', ' + b.work_days + ' day' + (b.work_days > 1 ? 's' : '') : '');
+    var flags = (Array.isArray(d.flags) ? d.flags : []).map(flagParts);
+    flags = flags.filter(function (f) { return f.stop; }).concat(flags.filter(function (f) { return !f.stop; }));
+    var facts = [cap(b.building_type), b.total_sqft ? num(b.total_sqft) + ' sq ft' : null, awayText(b.drive_time_hours), d.due ? 'Due ' + String(d.due) : null].filter(Boolean).join(' · ');
+    var priceTable = Array.isArray(d.price_build) && d.price_build.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Item' }), el('th', { text: 'Math' }), el('th', { class: 'r', text: 'Amount' })])]), el('tbody', {}, d.price_build.map(function (p) { return el('tr', {}, [el('td', { text: String(p.item || '') }), el('td', { text: String(p.math || '') }), el('td', { class: 'r', text: money(p.amount) })]); }))]) : null;
+    var takeTable = Array.isArray(d.takeoff) && d.takeoff.length ? el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Fact' }), el('th', { text: 'Value' }), el('th', { text: 'Page' }), el('th', { text: 'Exact?' })])]), el('tbody', {}, d.takeoff.map(function (t) { return el('tr', {}, [el('td', { text: String(t.fact || '') }), el('td', { text: String(t.value || '') }), el('td', { text: String(t.page || '') }), el('td', { text: t.exact === false ? 'Estimated' : 'Exact' })]); }))]) : null;
+    return el('div', {}, [
+      facts ? el('div', { class: 'sub', text: facts }) : null,
+      pastBox(b),
+      docBox(b),
+      el('div', { class: 'nums' }, [
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Approved bid total' }), el('div', { class: 'v', text: total !== null ? money2(total) : '—' }),
+          el('div', { class: 's', text: (base !== null && sqft ? cents(base / sqft) : '—') + (incSum ? ' · includes ' + money2(incSum) + ' in add-ons' : '') })]),
+        el('div', { class: 'num' }, [el('div', { class: 'l', text: 'Profit on the cleaning price' }), el('div', { class: 'v ' + (pr && pr.pct < 20 ? 'bad' : 'good'), text: pr ? money(pr.profit) + ' (' + pr.pct + '%)' : '—' }),
+          el('div', { class: 's', text: pr ? 'Cost ' + money(pr.cost) + (crewText ? ' · ' + crewText : '') + (pr.pct < 20 ? ' · under the 20% floor' : '') + (incSum ? ' · add-ons not counted' : '') : 'No cost estimate saved' })])
+      ]),
+      flags.length ? el('div', {}, [el('h3', { text: 'What was flagged on this bid' })].concat(flags.map(function (f) {
+        return f.detail ? el('details', { class: 'chk' + (f.stop ? ' stop' : '') }, [el('summary', {}, [f.short]), el('div', { class: 'more', text: f.detail })])
+          : el('div', { class: 'chk plain' + (f.stop ? ' stop' : ''), text: f.short });
+      }))) : null,
+      all.length ? el('div', {}, [el('h3', { text: 'Add-ons' })].concat(all.map(function (a) {
+        return el('div', { class: 'ao' }, [el('span', { class: 'tag ' + (a.included ? 'won' : 'new'), text: a.included ? 'In the bid' : 'Not in the bid' }),
+          el('div', { class: 'nm' }, [a.name, a.note ? el('small', { text: a.note }) : null]), el('div', { text: a.amount !== null ? money2(a.amount) : '' })]);
+      }))) : null,
+      el('div', { style: 'margin-top:14px' }, [
+        fold('Questions for the contractor', strings(d.questions).length, strings(d.questions).length ? [bullets(strings(d.questions))] : []),
+        fold('Not included', strings(d.not_included).length, strings(d.not_included).length ? [bullets(strings(d.not_included))] : []),
+        fold('How the price was built', 0, [priceTable, d.negotiating_room ? el('div', { class: 'sub', style: 'margin-top:8px', text: 'Negotiating room: ' + String(d.negotiating_room) }) : null]),
+        fold('What the drawings show', 0, [takeTable, b.plans_note ? el('div', { class: 'sub', style: 'margin-top:8px', text: 'Plans read: ' + b.plans_note }) : null]),
+        fold('Notes', 0, [b.notes ? el('div', { text: b.notes }) : null])
+      ])
+    ]);
+  }
   function when(ts) { var d = new Date(ts); return isNaN(d.getTime()) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
   function awayText(h) {
     if (h === null || h === undefined || h === '') return null;
@@ -936,6 +978,7 @@
       el('h2', { text: b.project_name }),
       el('div', { class: 'sub', text: cname(b) + ' · approved ' + (b.submitted_on || '') + ' · ' + money(n.price) + ' (' + rate(n.perSq) + ')' + (b.approved_by ? ' · by ' + b.approved_by : '') }),
       settleLines(b),
+      reviewBlock(b),
       open ? el('div', { class: 'row' }, [
         el('div', { class: 'f' }, [el('label', { text: 'Why was it lost?' }), reason]),
         el('div', { class: 'f' }, [el('label', { text: 'Winning price' }), win]),
