@@ -26,6 +26,14 @@ Clocking in needs a photo of the person's face every time (the database refuses 
 
 **Receipts** can be added to a job by the owner, the office, managers, and crew ticked "Field manager" on the People tab: a picture or screenshot plus the total. They show on each job.
 
-**Reports** is a tab only the owner sees. For every job it adds up time on the clock (at each person's hourly cost), receipts and the office share of the price, and sets that against the price and against what the bid expected. The hourly costs, the office share and any typed-in job prices are stored where only the owner's login can read them.
+**Reports** is a tab only the owner sees, with five parts:
+
+- *Job by job*: time on the clock (at each person's hourly cost), receipts, van time and the office share, against the price, and against the projection (from the bid, or from the basics typed in for a job that was never bid). "Add a job we won" is here, for referral and email work.
+- *Business totals*: the same for a week, month, quarter, half year or year, with overhead taken off.
+- *Overhead*: insurance and other running costs, typed in.
+- *Vans*: maintenance due and drive time. Typed in until Fleet Chaser data is brought in.
+- *Claude's review*: written reviews stored in the `business_reviews` table.
+
+All the numbers behind it (hourly costs, prices, projections, overhead, van log, `job_actuals`) can only be read by the owner's login. When a job that came from a bid is finished, the database writes what it really took into `job_actuals` next to the bid, and keeps it current if hours, receipts or van time change later.
 
 **Photos** is a second owner-only tab: every picture taken in the app (faces at clock in and out, the van at close-out, receipts), sorted job by job (clock in and clock out, then the van, then receipts) or by day, and filterable by date, kind, person and job.

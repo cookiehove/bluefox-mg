@@ -170,7 +170,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 27, overhead_pct: 5 }, jobMoney: {}, allHours: [], repFilter: 'all', ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+  var S = { session: null, ready: false, me: null, tab: null, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, rates: {}, settings: { default_hourly: 25, overhead_pct: 5, van_cost_per_hour: 12.5 }, jobMoney: {}, jm: {}, allHours: [], repFilter: 'all', rep: { view: 'jobs', kind: 'month', off: 0 }, overhead: [], vehicles: [], maint: [], travel: [], reviews: [], ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -300,6 +300,11 @@
       q.rates = db.from('pay_rates').select('*');
       q.settings = db.from('report_settings').select('*').limit(1);
       q.jobMoney = db.from('job_money').select('*');
+      q.overhead = db.from('overhead_costs').select('*').order('starts_on');
+      q.vehicles = db.from('vehicles').select('*').order('name');
+      q.maint = db.from('vehicle_maintenance').select('*').order('due_on');
+      q.travel = db.from('job_travel').select('*').order('travel_date', { ascending: false }).limit(5000);
+      q.reviews = db.from('business_reviews').select('*').order('written_at', { ascending: false }).limit(12);
       q.allHours = db.from('time_entries').select('job_id, person_email, clock_in_at, clock_out_at').limit(20000);
       if (S.tab === 'photos') {
         if (!S.ph.from) { S.ph.to = t; S.ph.from = addDays(t, -6); }
@@ -317,7 +322,8 @@
     if (r.rates) {
       S.rates = {}; r.rates.forEach(function (x) { S.rates[x.email] = x.hourly; });
       if (r.settings[0]) S.settings = r.settings[0];
-      S.jobMoney = {}; r.jobMoney.forEach(function (x) { S.jobMoney[x.job_id] = x.price; });
+      S.jobMoney = {}; S.jm = {}; r.jobMoney.forEach(function (x) { S.jobMoney[x.job_id] = x.price; S.jm[x.job_id] = x; });
+      S.overhead = r.overhead; S.vehicles = r.vehicles; S.maint = r.maint; S.travel = r.travel; S.reviews = r.reviews;
       S.allHours = r.allHours;
       if (r.phEntries) S.ph.entries = r.phEntries;
     }
@@ -705,11 +711,42 @@
     ]);
   }
 
-  // ---- Reports (owner only): what each job cost in time and money ----
+  // ---- Reports (owner only): job costs, projections, business totals, overhead, vans ----
   function rateOf(email) { var v = S.rates[email]; return v === undefined || v === null ? Number(S.settings.default_hourly) : Number(v); }
+  function vanRate() { var v = S.settings.van_cost_per_hour; return v === undefined || v === null ? 12.5 : Number(v); }
+  function numOrNull(v) { return v === null || v === undefined || v === '' ? null : Number(v); }
+  function round2(x) { return Math.round(x * 100) / 100; }
+  function ymd(y, m0, d) { return new Date(Date.UTC(y, m0, d, 12)).toISOString().slice(0, 10); }
+  function dayCount(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000) + 1; }
+  function pctText(profit, price) { return price ? Math.round(profit / price * 100) + '%' : ''; }
+  var WORKDAY = 9; // hours in a working day, as in the bid rules
+  var SOURCES = [['referral', 'Referral'], ['email', 'Email request'], ['repeat', 'Repeat customer'], ['bid', 'Bid'], ['other', 'Other']];
+  function sourceName(k) { for (var i = 0; i < SOURCES.length; i++) if (SOURCES[i][0] === k) return SOURCES[i][1]; return ''; }
+
+  // A projection for a job that was never bid, from a few basics. The same rules the bids use.
+  function project(m) {
+    var rate = Number(S.settings.default_hourly), pct = Number(S.settings.overhead_pct) / 100, crew = m.crew, days = m.days, d = m.drive_hours || 0;
+    if (crew === null || crew === undefined || days === null || days === undefined) return { ready: false };
+    var workH = crew * days * WORKDAY, paidDriveH = crew * days * 2 * Math.max(0, d - 1), vanH = 2 * d * days;
+    var p = { ready: true, workH: workH, paidDriveH: paidDriveH, vanH: vanH, hours: workH + paidDriveH, labour: (workH + paidDriveH) * rate, van: vanH * vanRate(), supplies: (m.sqft || 0) * 0.02, office: (m.price || 0) * pct, other: m.other_cost || 0 };
+    p.cost = p.labour + p.van + p.supplies + p.office + p.other;
+    p.profit = m.price !== null && m.price !== undefined ? m.price - p.cost : null;
+    return p;
+  }
+  function suggestCrew(sqft) {
+    if (!sqft) return null;
+    if (sqft < 1000) return [1, 1]; if (sqft < 2000) return [2, 1]; if (sqft < 3000) return [3, 1]; if (sqft < 4000) return [4, 1];
+    if (sqft <= 10000) return [5, 1]; if (sqft <= 15000) return [5, 2];
+    return null;
+  }
+  function finishDate(j) {
+    if (j.end_date) return j.end_date;
+    var vc = S.vanChecks.filter(function (c) { return c.job_id === j.id && c.job_done; })[0];
+    return nyDate(new Date(vc ? vc.checked_at : j.updated_at || j.created_at));
+  }
   function reportData() {
     var pct = Number(S.settings.overhead_pct) / 100, rows = [];
-    function build(job, entries, recs) {
+    function build(job, entries, recs, trips) {
       var people = {}, order = [], hours = 0, labour = 0, live = 0;
       entries.forEach(function (e) {
         var h = hoursOf(e), c = h * rateOf(e.person_email);
@@ -718,50 +755,138 @@
         if (!e.clock_out_at) live++;
       });
       var rec = recs.reduce(function (t, x) { return t + Number(x.amount); }, 0);
-      var bid = job ? bidFor(job) : null;
-      var typed = job && S.jobMoney[job.id] !== undefined && S.jobMoney[job.id] !== null ? Number(S.jobMoney[job.id]) : null;
-      var bidPrice = bid ? Number(bid.submitted_bid || bid.recommended_bid || 0) || null : null;
-      var price = typed !== null ? typed : bidPrice;
-      var over = price !== null ? price * pct : 0, cost = labour + rec + over;
-      return { job: job, name: job ? job.name : 'Shop / no job', status: job ? job.status : '', people: people, order: order, hours: hours, labour: labour, live: live, rec: rec, recs: recs, over: over, cost: cost, price: price, typed: typed, bidPrice: bidPrice, bid: bid, profit: price !== null ? price - cost : null };
+      var driveH = trips.reduce(function (t, x) { return t + Number(x.drive_hours); }, 0), van = driveH * vanRate();
+      var bid = job ? bidFor(job) : null, jm = job ? S.jm[job.id] : null;
+      var typed = jm ? numOrNull(jm.price) : null, bidPrice = bid ? Number(bid.submitted_bid || bid.recommended_bid || 0) || null : null;
+      var price = typed !== null ? typed : bidPrice, over = price !== null ? price * pct : 0, cost = labour + rec + van + over;
+      var proj = null;
+      if (bid && (bid.est_cost !== null || bid.est_profit !== null || bid.est_labor_hours !== null)) proj = { from: 'The bid expected', hours: numOrNull(bid.est_labor_hours), cost: numOrNull(bid.est_cost), profit: numOrNull(bid.est_profit) };
+      else if (jm && numOrNull(jm.est_cost) !== null) proj = { from: 'Your projection', hours: numOrNull(jm.est_hours), cost: numOrNull(jm.est_cost), profit: numOrNull(jm.est_profit) };
+      return { job: job, name: job ? job.name : 'Shop / no job', status: job ? job.status : '', people: people, order: order, hours: hours, labour: labour, live: live, rec: rec, recs: recs, trips: trips, driveH: driveH, van: van, over: over, cost: cost, price: price, typed: typed, bidPrice: bidPrice, bid: bid, jm: jm, proj: proj, profit: price !== null ? price - cost : null };
     }
     S.jobs.forEach(function (j) {
-      var en = S.allHours.filter(function (e) { return e.job_id === j.id; }), rc = S.receipts.filter(function (x) { return x.job_id === j.id; });
-      if (j.status === 'cancelled' && !en.length && !rc.length) return;
-      rows.push(build(j, en, rc));
+      var en = S.allHours.filter(function (e) { return e.job_id === j.id; }), rc = S.receipts.filter(function (x) { return x.job_id === j.id; }), tr = S.travel.filter(function (x) { return x.job_id === j.id; });
+      if (j.status === 'cancelled' && !en.length && !rc.length && !tr.length) return;
+      rows.push(build(j, en, rc, tr));
     });
     var loose = S.allHours.filter(function (e) { return !e.job_id; });
-    if (loose.length) rows.push(build(null, loose, []));
+    if (loose.length) rows.push(build(null, loose, [], []));
     return rows;
   }
-  function pctText(profit, price) { return price ? Math.round(profit / price * 100) + '%' : ''; }
-  function downloadReport(rows) {
-    var lines = [['Job', 'Status', 'Hours', 'Labor cost', 'Receipts', 'Office share', 'Total cost', 'Price', 'Profit', 'Profit %', 'Hours in the bid', 'Cost in the bid', 'Profit in the bid']];
-    rows.forEach(function (r) {
-      lines.push([r.name, r.status ? STATUS[r.status][0] : '', hrs(r.hours), r.labour.toFixed(2), r.rec.toFixed(2), r.over.toFixed(2), r.cost.toFixed(2), r.price !== null ? r.price.toFixed(2) : '', r.profit !== null ? r.profit.toFixed(2) : '', r.profit !== null ? pctText(r.profit, r.price) : '',
-        r.bid && r.bid.est_labor_hours !== null ? r.bid.est_labor_hours : '', r.bid && r.bid.est_cost !== null ? r.bid.est_cost : '', r.bid && r.bid.est_profit !== null ? r.bid.est_profit : '']);
-    });
+  function saveBlob(lines, name) {
     var blob = new Blob([lines.map(function (l) { return l.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv' });
-    var a = el('a', { href: URL.createObjectURL(blob), download: 'bluefox-job-costs-' + nyDate() + '.csv' });
+    var a = el('a', { href: URL.createObjectURL(blob), download: name });
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
+  function downloadReport(rows) {
+    var lines = [['Job', 'Status', 'How we got it', 'Hours', 'Labor cost', 'Receipts', 'Van time (hours)', 'Van cost', 'Office share', 'Total cost', 'Price', 'Profit', 'Profit %', 'Projected hours', 'Projected cost', 'Projected profit']];
+    rows.forEach(function (r) {
+      lines.push([r.name, r.status ? STATUS[r.status][0] : '', r.bid ? 'Bid' : (r.jm ? sourceName(r.jm.source) : ''), hrs(r.hours), r.labour.toFixed(2), r.rec.toFixed(2), hrs(r.driveH), r.van.toFixed(2), r.over.toFixed(2), r.cost.toFixed(2), r.price !== null ? r.price.toFixed(2) : '', r.profit !== null ? r.profit.toFixed(2) : '', r.profit !== null ? pctText(r.profit, r.price) : '',
+        r.proj && r.proj.hours !== null ? r.proj.hours : '', r.proj && r.proj.cost !== null ? r.proj.cost : '', r.proj && r.proj.profit !== null ? r.proj.profit : '']);
+    });
+    saveBlob(lines, 'bluefox-job-costs-' + nyDate() + '.csv');
+  }
+  // The few basics a projection needs, with the result shown as they are typed.
+  function moneyFields(jm) {
+    jm = jm || {};
+    function box(v, ph) { return el('input', { type: 'text', inputmode: 'decimal', placeholder: ph || '', value: v === null || v === undefined ? '' : String(Number(v)) }); }
+    var src = el('select', {}, SOURCES.map(function (o) { return el('option', { value: o[0], text: o[1] }); })); src.value = jm.source || 'referral';
+    var price = box(jm.price, '0.00'), sqft = box(jm.sqft), crew = box(jm.crew), days = box(jm.days), drive = box(jm.drive_hours, '0'), other = box(jm.other_cost, '0');
+    var out = el('div', { class: 'okbox', id: 'projbox' });
+    function vals() { return { price: toNum(price.value), sqft: toNum(sqft.value), crew: toNum(crew.value), days: toNum(days.value), drive_hours: toNum(drive.value), other_cost: toNum(other.value) }; }
+    function show() {
+      var v = vals(), p = project(v), sug = suggestCrew(v.sqft);
+      out.textContent = '';
+      if (sug && (v.crew === null || v.days === null)) out.appendChild(el('div', {}, ['Your bid rules would put about ' + sug[0] + (sug[0] === 1 ? ' person' : ' people') + ' on this for ' + sug[1] + (sug[1] === 1 ? ' day. ' : ' days. '), el('button', { class: 'linkbtn', type: 'button', text: 'Use that', onclick: function () { crew.value = String(sug[0]); days.value = String(sug[1]); show(); } })]));
+      if (!p.ready) { out.appendChild(el('div', { text: 'Fill in the crew size and days to see the projected cost and profit.' })); return; }
+      var lines = ['Work: ' + v.crew + ' × ' + v.days + (v.days === 1 ? ' day' : ' days') + ' × ' + WORKDAY + ' hours = ' + hrs(p.workH) + ' hours'];
+      if (p.paidDriveH) lines.push('Paid drive time (past the first hour each way): ' + hrs(p.paidDriveH) + ' hours');
+      lines.push('Labor at ' + money2(Number(S.settings.default_hourly)) + ' an hour: ' + money2(p.labour));
+      if (p.van) lines.push('Van: ' + hrs(p.vanH) + ' hours of driving at ' + money2(vanRate()) + ': ' + money2(p.van));
+      if (p.supplies) lines.push('Supplies (about $200 per 10,000 sq ft): ' + money2(p.supplies));
+      if (p.office) lines.push('Office share (' + Number(S.settings.overhead_pct) + '% of the price): ' + money2(p.office));
+      if (p.other) lines.push('Other costs: ' + money2(p.other));
+      lines.forEach(function (l) { out.appendChild(el('div', { text: l })); });
+      out.appendChild(el('div', { style: 'font-weight:600;margin-top:6px', text: 'Projected cost ' + money2(p.cost) + (p.profit !== null ? ' · Projected profit ' + money2(p.profit) + ' (' + pctText(p.profit, v.price) + ')' : ' · Add the price to see profit') }));
+    }
+    [price, sqft, crew, days, drive, other].forEach(function (i) { i.addEventListener('input', show); });
+    show();
+    return {
+      node: el('div', {}, [
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'How we got it' }), src]), el('div', { class: 'f' }, [el('label', { text: 'Price we are charging ($)' }), price]), el('div', { class: 'f' }, [el('label', { text: 'Square feet' }), sqft])]),
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Crew size' }), crew]), el('div', { class: 'f' }, [el('label', { text: 'Days of work' }), days]), el('div', { class: 'f' }, [el('label', { text: 'Drive time, one way (hours)' }), drive]), el('div', { class: 'f' }, [el('label', { text: 'Other costs: lift, hotel… ($)' }), other])]),
+        out
+      ]),
+      read: function () {
+        var v = vals(), bad = Object.keys(v).filter(function (k) { return v[k] !== null && v[k] < 0; });
+        var raw = [price, sqft, crew, days, drive, other].filter(function (i) { return i.value.trim() !== '' && toNum(i.value) === null; });
+        if (bad.length || raw.length) { say('err', 'One of the numbers is not a number. Use digits only, for example 4800.'); return null; }
+        var p = project(v);
+        return { source: src.value, price: v.price, sqft: v.sqft, crew: v.crew === null ? null : Math.round(v.crew), days: v.days, drive_hours: v.drive_hours, other_cost: v.other_cost,
+          est_hours: p.ready ? round2(p.hours) : null, est_cost: p.ready ? round2(p.cost) : null, est_profit: p.ready && p.profit !== null ? round2(p.profit) : null, updated_at: new Date().toISOString() };
+      }
+    };
+  }
+  function wonJobForm() {
+    var name = el('input', { type: 'text' }), con = el('input', { type: 'text' }), addr = el('input', { type: 'text' }), sd = el('input', { type: 'date' }), ed = el('input', { type: 'date' });
+    var mf = moneyFields(null);
+    async function save() {
+      if (!name.value.trim()) { say('err', 'Give the job a name.'); return; }
+      var m = mf.read(); if (!m) return;
+      var r = await db.from('jobs').insert({ name: name.value.trim(), contractor_name: con.value.trim() || null, address: addr.value.trim() || null, start_date: sd.value || null, end_date: ed.value || null }).select().single();
+      if (r.error || !r.data) { fail(r.error || { message: 'the job was not saved' }); return; }
+      m.job_id = r.data.id;
+      var r2 = await db.from('job_money').upsert(m, { onConflict: 'job_id' });
+      if (r2.error) { fail(r2.error); return; }
+      S.form = null; S.msg = { kind: 'info', text: name.value.trim() + ' is added as a won job. It is on the Jobs tab for scheduling, and its projection is below.' };
+      await loadAll();
+    }
+    return el('div', { class: 'card' }, [
+      el('h2', { text: 'Add a job we won' }),
+      el('div', { class: 'sub', text: 'For work that came from a referral, an email or a repeat customer, with no bid in the system. A few basics give a projected profit.' }),
+      el('div', { class: 'row', style: 'margin-top:0' }, [el('div', { class: 'f w' }, [el('label', { text: 'Job name' }), name]), el('div', { class: 'f' }, [el('label', { text: 'Contractor or customer' }), con])]),
+      el('div', { class: 'row' }, [el('div', { class: 'f w' }, [el('label', { text: 'Address' }), addr]), el('div', { class: 'f' }, [el('label', { text: 'First day' }), sd]), el('div', { class: 'f' }, [el('label', { text: 'Last day' }), ed])]),
+      mf.node,
+      el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Add the job', onclick: save }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])
+    ]);
+  }
+  function cmpRow(label, est, act, isMoney, lowerIsBetter) {
+    if (est === null || est === undefined) return null;
+    var d = act - Number(est), good = lowerIsBetter ? d <= 0 : d >= 0, f = isMoney ? money2 : hrs;
+    return el('tr', {}, [el('td', { text: label }), el('td', { class: 'r', text: f(Number(est)) }), el('td', { class: 'r', text: f(act) }), el('td', { class: 'r ' + (good ? 'good' : 'bad'), text: (d > 0 ? '+' : d < 0 ? '−' : '') + f(Math.abs(d)) })]);
+  }
   function reportJobCard(r) {
-    var b = r.bid, priceBox = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:160px', placeholder: r.bidPrice !== null ? String(r.bidPrice) : '0.00', value: r.typed !== null ? String(r.typed) : '' });
+    var editing = S.form && S.form.type === 'money' && r.job && S.form.id === r.job.id, addingTrip = S.form && S.form.type === 'trip' && r.job && S.form.id === r.job.id;
+    var priceBox = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:160px', placeholder: r.bidPrice !== null ? String(r.bidPrice) : '0.00', value: r.typed !== null ? String(r.typed) : '' });
     async function savePrice() {
       var v = toNum(priceBox.value);
       if (priceBox.value.trim() !== '' && (v === null || v < 0)) { say('err', 'Type the price as a number, for example 4800.'); return; }
-      var res = await db.from('job_money').upsert({ job_id: r.job.id, price: v, updated_at: new Date().toISOString() }, { onConflict: 'job_id' });
+      var res = await db.from('job_money').upsert({ job_id: r.job.id, price: v, source: 'bid', updated_at: new Date().toISOString() }, { onConflict: 'job_id' });
       if (res.error) { fail(res.error); return; }
       S.msg = null; await loadAll();
     }
-    function cmp(label, est, act, isMoney, lowerIsBetter) {
-      if (est === null || est === undefined) return null;
-      var d = act - Number(est), good = lowerIsBetter ? d <= 0 : d >= 0, f = isMoney ? money2 : hrs;
-      return el('tr', {}, [el('td', { text: label }), el('td', { class: 'r', text: f(Number(est)) }), el('td', { class: 'r', text: f(act) }), el('td', { class: 'r ' + (good ? 'good' : 'bad'), text: (d > 0 ? '+' : d < 0 ? '−' : '') + f(Math.abs(d)) })]);
+    var mf = editing ? moneyFields(r.jm) : null;
+    async function saveMoney() {
+      var m = mf.read(); if (!m) return;
+      m.job_id = r.job.id;
+      var res = await db.from('job_money').upsert(m, { onConflict: 'job_id' });
+      if (res.error) { fail(res.error); return; }
+      S.form = null; S.msg = null; await loadAll();
     }
+    var tDate = el('input', { type: 'date', value: nyDate() }), tHours = el('input', { type: 'text', inputmode: 'decimal', placeholder: '0.0' }), tMiles = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'optional' });
+    var tVan = el('select', {}, [el('option', { value: '', text: 'Not said' })].concat(S.vehicles.filter(function (v) { return v.active; }).map(function (v) { return el('option', { value: v.id, text: v.name }); })));
+    async function saveTrip() {
+      var h = toNum(tHours.value), mi = toNum(tMiles.value);
+      if (!tDate.value || h === null || h < 0) { say('err', 'Fill in the day and the hours driven.'); return; }
+      var res = await db.from('job_travel').insert({ job_id: r.job.id, vehicle_id: tVan.value || null, travel_date: tDate.value, drive_hours: h, miles: mi });
+      if (res.error) { fail(res.error); return; }
+      S.form = null; S.msg = null; await loadAll();
+    }
+    async function dropTrip(x) { var d = await db.from('job_travel').delete().eq('id', x.id); if (d.error) { fail(d.error); return; } await loadAll(); }
+    var p = r.proj;
     return el('div', { class: 'card' }, [
       el('h2', {}, [r.name + ' ', r.status ? el('span', { class: 'tag ' + STATUS[r.status][1], text: STATUS[r.status][0] }) : null]),
-      r.job && r.job.contractor_name ? el('div', { class: 'sub', style: 'margin:0', text: 'For ' + r.job.contractor_name }) : null,
+      r.job ? el('div', { class: 'sub', style: 'margin:0', text: [r.job.contractor_name ? 'For ' + r.job.contractor_name : null, r.bid ? 'Won from a bid' : (r.jm && r.jm.source ? 'Came from: ' + sourceName(r.jm.source).toLowerCase() : null)].filter(Boolean).join(' · ') }) : null,
       r.live ? el('div', { class: 'sub', style: 'margin:4px 0 0', text: (r.live === 1 ? '1 person is' : r.live + ' people are') + ' on the clock right now, so the hours are still going up.' }) : null,
       el('h3', { style: 'margin-top:12px', text: 'Time' }),
       r.order.length ? el('div', { class: 'scroll' }, [el('table', {}, [
@@ -769,31 +894,59 @@
         el('tbody', {}, r.order.map(function (m) { return el('tr', {}, [el('td', { text: person(m) }), el('td', { class: 'r', text: hrs(r.people[m].h) }), el('td', { class: 'r', text: money2(rateOf(m)) }), el('td', { class: 'r', text: money2(r.people[m].cost) })]); })
           .concat([el('tr', { class: 'tot' }, [el('td', { text: 'All time' }), el('td', { class: 'r', text: hrs(r.hours) }), el('td', {}), el('td', { class: 'r', text: money2(r.labour) })])]))
       ])]) : el('div', { class: 'sub', style: 'margin:0', text: 'Nobody has clocked in on this job.' }),
+      r.job ? el('h3', { style: 'margin-top:14px', text: 'Van time' }) : null,
+      r.job && r.trips.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+        el('thead', {}, [el('tr', {}, [el('th', { text: 'Day' }), el('th', { text: 'Van' }), el('th', { class: 'r', text: 'Hours driven' }), el('th', { class: 'r', text: 'Miles' }), el('th', { class: 'r', text: 'Cost' }), el('th', { text: '' })])]),
+        el('tbody', {}, r.trips.map(function (x) { var v = S.vehicles.filter(function (z) { return z.id === x.vehicle_id; })[0]; return el('tr', {}, [el('td', { class: 'nw', text: dayLabel(x.travel_date) }), el('td', { text: v ? v.name : '' }), el('td', { class: 'r', text: hrs(Number(x.drive_hours)) }), el('td', { class: 'r', text: x.miles !== null && x.miles !== undefined ? String(Number(x.miles)) : '' }), el('td', { class: 'r', text: money2(Number(x.drive_hours) * vanRate()) }), el('td', {}, [el('button', { class: 'b no sm', text: 'Remove', onclick: function () { dropTrip(x); } })])]); }))
+      ])]) : null,
+      r.job && !r.trips.length ? el('div', { class: 'sub', style: 'margin:0', text: 'No van time recorded for this job.' }) : null,
+      r.job && addingTrip ? el('div', { class: 'formbox' }, [
+        el('div', { class: 'row', style: 'margin-top:0' }, [el('div', { class: 'f' }, [el('label', { text: 'Day' }), tDate]), el('div', { class: 'f' }, [el('label', { text: 'Van' }), tVan]), el('div', { class: 'f' }, [el('label', { text: 'Hours driven (there and back)' }), tHours]), el('div', { class: 'f' }, [el('label', { text: 'Miles' }), tMiles])]),
+        el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save van time', onclick: saveTrip }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])
+      ]) : null,
+      r.job && !addingTrip ? el('div', { style: 'margin-top:6px' }, [el('button', { class: 'b alt sm', text: 'Add van time', onclick: function () { S.form = { type: 'trip', id: r.job.id }; S.msg = null; render(); } })]) : null,
       r.job ? el('h3', { style: 'margin-top:14px', text: 'Receipts' }) : null,
       r.job ? (r.recs.length ? receiptTable(r.recs, false) : el('div', { class: 'sub', style: 'margin:0', text: 'No receipts yet.' })) : null,
-      b && (b.est_labor_hours !== null || b.est_cost !== null || b.est_profit !== null) ? el('h3', { style: 'margin-top:14px', text: 'Against the bid' }) : null,
-      b && (b.est_labor_hours !== null || b.est_cost !== null || b.est_profit !== null) ? el('div', { class: 'scroll' }, [el('table', {}, [
-        el('thead', {}, [el('tr', {}, [el('th', { text: '' }), el('th', { class: 'r', text: 'The bid expected' }), el('th', { class: 'r', text: 'So far' }), el('th', { class: 'r', text: 'Difference' })])]),
-        el('tbody', {}, [cmp('Hours', b.est_labor_hours, r.hours, false, true), cmp('Cost', b.est_cost, r.cost, true, true), r.profit !== null ? cmp('Profit', b.est_profit, r.profit, true, false) : null])
+      p ? el('h3', { style: 'margin-top:14px', text: 'Projected against actual' }) : null,
+      p ? el('div', { class: 'scroll' }, [el('table', {}, [
+        el('thead', {}, [el('tr', {}, [el('th', { text: '' }), el('th', { class: 'r', text: p.from }), el('th', { class: 'r', text: r.status === 'done' ? 'What happened' : 'So far' }), el('th', { class: 'r', text: 'Difference' })])]),
+        el('tbody', {}, [cmpRow('Hours', p.hours, r.hours, false, true), cmpRow('Cost', p.cost, r.cost, true, true), r.profit !== null ? cmpRow('Profit', p.profit, r.profit, true, false) : null])
       ])]) : null,
-      r.job ? el('div', { class: 'row' }, [
-        el('div', {}, [el('label', { text: r.bidPrice !== null ? 'Price, if different from the bid (' + money2(r.bidPrice) + ')' : 'What you are charging for this job' }), priceBox]),
+      r.job && r.bid ? el('div', { class: 'row' }, [
+        el('div', {}, [el('label', { text: 'Price, if different from the bid (' + (r.bidPrice !== null ? money2(r.bidPrice) : 'none') + ')' }), priceBox]),
         el('button', { class: 'b alt', text: 'Save price', onclick: savePrice })
-      ]) : null
+      ]) : null,
+      r.job && !r.bid && editing ? el('div', { class: 'formbox' }, [mf.node, el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save the numbers', onclick: saveMoney }), el('button', { class: 'b alt', text: 'Cancel', onclick: function () { S.form = null; render(); } })])]) : null,
+      r.job && !r.bid && !editing ? el('div', { class: 'row' }, [el('button', { class: 'b alt sm', text: r.jm ? 'Change the price and projection' : 'Add the price and a projection', onclick: function () { S.form = { type: 'money', id: r.job.id }; S.msg = null; render(); } })]) : null
     ]);
   }
-  function viewReports() {
-    if (!isOwner()) return el('div', { class: 'card', text: 'Reports are for Paul only.' });
+  // What finished jobs say about the projections: do they run high or low?
+  function lessonsCard(all) {
+    var done = all.filter(function (r) { return r.status === 'done' && r.proj; }), hd = [], pd = [];
+    done.forEach(function (r) {
+      if (r.proj.hours) hd.push({ r: r, pct: (r.hours - r.proj.hours) / r.proj.hours * 100 });
+      if (r.proj.profit !== null && r.profit !== null) pd.push({ r: r, diff: r.profit - r.proj.profit });
+    });
+    function avg(a, k) { return a.reduce(function (t, x) { return t + x[k]; }, 0) / a.length; }
+    var kids = [el('h2', { text: 'What finished jobs are teaching you' })];
+    if (done.length < 3) kids.push(el('div', { class: 'sub', style: 'margin:6px 0 0', text: (done.length === 0 ? 'No finished job has a projection to compare against yet.' : done.length === 1 ? 'Only 1 finished job has a projection so far.' : 'Only 2 finished jobs have a projection so far.') + ' After three or more, this shows whether your projections run high or low, and that is what future bids get adjusted from.' }));
+    if (hd.length) { var ah = avg(hd, 'pct'); kids.push(el('div', { class: 'jobmeta' }, ['Hours: finished jobs took ', el('b', { class: ah > 5 ? 'bad' : ah < -5 ? 'good' : '', text: Math.abs(Math.round(ah)) + '% ' + (ah >= 0 ? 'more' : 'fewer') }), ' hours than projected, on average over ' + hd.length + (hd.length === 1 ? ' job.' : ' jobs.')])); }
+    if (pd.length) { var ap = avg(pd, 'diff'); kids.push(el('div', { class: 'jobmeta' }, ['Profit: finished jobs made ', el('b', { class: ap >= 0 ? 'good' : 'bad', text: money2(Math.abs(ap)) + ' ' + (ap >= 0 ? 'more' : 'less') }), ' than projected, on average over ' + pd.length + (pd.length === 1 ? ' job.' : ' jobs.')])); }
+    var worst = pd.slice().sort(function (a, b) { return a.diff - b.diff; }).filter(function (x) { return x.diff < 0; }).slice(0, 3);
+    if (worst.length) kids.push(el('div', { class: 'jobmeta', text: 'Furthest under projection: ' + worst.map(function (x) { return x.r.name + ' (' + money2(Math.abs(x.diff)) + ' short)'; }).join(', ') + '.' }));
+    return el('div', { class: 'card' }, kids);
+  }
+  function viewRepJobs() {
     var all = reportData(), f = S.repFilter;
     var rows = all.filter(function (r) { return f === 'all' || (f === 'open' ? (r.status === 'scheduled' || r.status === 'in_progress') : r.status === 'done'); });
-    var T = { hours: 0, labour: 0, rec: 0, over: 0, cost: 0, price: 0, profit: 0, priced: 0 };
-    rows.forEach(function (r) { T.hours += r.hours; T.labour += r.labour; T.rec += r.rec; T.over += r.over; T.cost += r.cost; if (r.price !== null) { T.price += r.price; T.profit += r.profit; T.priced++; } });
+    var T = { hours: 0, labour: 0, rec: 0, van: 0, over: 0, cost: 0, price: 0, profit: 0, priced: 0, proj: 0, projN: 0 };
+    rows.forEach(function (r) { T.hours += r.hours; T.labour += r.labour; T.rec += r.rec; T.van += r.van; T.over += r.over; T.cost += r.cost; if (r.price !== null) { T.price += r.price; T.profit += r.profit; T.priced++; } if (r.proj && r.proj.profit !== null) { T.proj += r.proj.profit; T.projN++; } });
     function fbtn(k, text) { return el('button', { class: 'b sm' + (f === k ? '' : ' alt'), text: text, onclick: function () { S.repFilter = k; render(); } }); }
-    var defRate = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(S.settings.default_hourly) }), over = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(S.settings.overhead_pct) });
-    var people = S.team.filter(function (u) { return u.active; }), rateBoxes = people.map(function (u) { return { email: u.email, box: el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', placeholder: String(S.settings.default_hourly), 'aria-label': 'Cost per hour for ' + person(u.email), value: S.rates[u.email] !== undefined && S.rates[u.email] !== null ? String(S.rates[u.email]) : '' }) }; });
+    var defRate = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(Number(S.settings.default_hourly)) }), over = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(Number(S.settings.overhead_pct)) }), vanBox = el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', value: String(vanRate()) });
+    var people = S.team.filter(function (u) { return u.active; }), rateBoxes = people.map(function (u) { return { email: u.email, box: el('input', { type: 'text', inputmode: 'decimal', style: 'max-width:120px', placeholder: String(Number(S.settings.default_hourly)), 'aria-label': 'Cost per hour for ' + person(u.email), value: S.rates[u.email] !== undefined && S.rates[u.email] !== null ? String(Number(S.rates[u.email])) : '' }) }; });
     async function saveSettings() {
-      var d = toNum(defRate.value), o = toNum(over.value);
-      if (d === null || d < 0 || o === null || o < 0 || o > 100) { say('err', 'Type the hourly cost and the office share as numbers.'); return; }
+      var d = toNum(defRate.value), o = toNum(over.value), vn = toNum(vanBox.value);
+      if (d === null || d < 0 || o === null || o < 0 || o > 100 || vn === null || vn < 0) { say('err', 'Type the hourly cost, the office share and the van cost as numbers.'); return; }
       var up = [], del = [];
       for (var i = 0; i < rateBoxes.length; i++) {
         var raw = rateBoxes[i].box.value.trim(), v = toNum(raw);
@@ -801,42 +954,248 @@
         else if (v === null || v < 0) { say('err', 'The hourly cost for ' + person(rateBoxes[i].email) + ' is not a number.'); return; }
         else up.push({ email: rateBoxes[i].email, hourly: v, updated_at: new Date().toISOString() });
       }
-      var a = await db.from('report_settings').update({ default_hourly: d, overhead_pct: o, updated_at: new Date().toISOString() }).eq('id', true);
+      var a = await db.from('report_settings').update({ default_hourly: d, overhead_pct: o, van_cost_per_hour: vn, updated_at: new Date().toISOString() }).eq('id', true);
       if (a.error) { fail(a.error); return; }
       if (up.length) { var b = await db.from('pay_rates').upsert(up, { onConflict: 'email' }); if (b.error) { fail(b.error); return; } }
       for (var k = 0; k < del.length; k++) { var c = await db.from('pay_rates').delete().eq('email', del[k]); if (c.error) { fail(c.error); return; } }
       S.msg = { kind: 'info', text: 'Saved. The reports now use these numbers.' };
       await loadAll();
     }
+    var adding = S.form && S.form.type === 'won';
     return el('div', {}, [
       el('div', { class: 'card' }, [
         el('h2', { text: 'Job costs and time' }),
-        el('div', { class: 'sub', text: 'Only you can open this tab. Cost = time on the clock at each person’s hourly cost, plus receipts, plus the office share of the price. Profit = price minus cost.' }),
+        el('div', { class: 'sub', text: 'Cost = time on the clock at each person’s hourly cost, plus receipts, plus van time, plus the office share of the price. Profit = price minus cost. On a job that is still open, cost and profit are only what has happened so far; the projected profit is the one to go by until it is finished.' }),
         el('div', { class: 'row', style: 'margin:0 0 6px' }, [fbtn('all', 'All jobs'), fbtn('open', 'Open jobs'), fbtn('done', 'Finished jobs')]),
         rows.length ? el('div', { class: 'scroll' }, [el('table', {}, [
-          el('thead', {}, [el('tr', {}, [el('th', { text: 'Job' })].concat(['Hours', 'Labor', 'Receipts', 'Office share', 'Total cost', 'Price', 'Profit', ''].map(function (h) { return el('th', { class: 'r', text: h }); })))]),
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Job' })].concat(['Hours', 'Labor', 'Receipts', 'Van', 'Office share', 'Total cost', 'Price', 'Profit', '', 'Projected profit'].map(function (h) { return el('th', { class: 'r', text: h }); })))]),
           el('tbody', {}, rows.map(function (r) {
             return el('tr', {}, [
               el('td', {}, [r.name, r.status ? ' ' : null, r.status ? el('span', { class: 'tag ' + STATUS[r.status][1], text: STATUS[r.status][0] }) : null]),
-              el('td', { class: 'r nw', text: hrs(r.hours) }), el('td', { class: 'r nw', text: money2(r.labour) }), el('td', { class: 'r nw', text: money2(r.rec) }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.over) : '' }),
+              el('td', { class: 'r nw', text: hrs(r.hours) }), el('td', { class: 'r nw', text: money2(r.labour) }), el('td', { class: 'r nw', text: money2(r.rec) }), el('td', { class: 'r nw', text: r.van ? money2(r.van) : '' }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.over) : '' }),
               el('td', { class: 'r nw', text: money2(r.cost) }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.price) : 'not set' }),
               el('td', { class: 'r nw ' + (r.profit === null ? '' : r.profit >= 0 ? 'good' : 'bad'), text: r.profit !== null ? money2(r.profit) : '' }),
-              el('td', { class: 'r nw', text: r.profit !== null ? pctText(r.profit, r.price) : '' })
+              el('td', { class: 'r nw', text: r.profit !== null ? pctText(r.profit, r.price) : '' }),
+              el('td', { class: 'r nw', text: r.proj && r.proj.profit !== null ? money2(r.proj.profit) : '' })
             ]);
-          }).concat([el('tr', { class: 'tot' }, [el('td', { text: 'Total' }), el('td', { class: 'r nw', text: hrs(T.hours) }), el('td', { class: 'r nw', text: money2(T.labour) }), el('td', { class: 'r nw', text: money2(T.rec) }), el('td', { class: 'r nw', text: money2(T.over) }), el('td', { class: 'r nw', text: money2(T.cost) }), el('td', { class: 'r nw', text: T.priced ? money2(T.price) : '' }), el('td', { class: 'r nw ' + (T.profit >= 0 ? 'good' : 'bad'), text: T.priced ? money2(T.profit) : '' }), el('td', { class: 'r nw', text: T.priced ? pctText(T.profit, T.price) : '' })])]))
+          }).concat([el('tr', { class: 'tot' }, [el('td', { text: 'Total' }), el('td', { class: 'r nw', text: hrs(T.hours) }), el('td', { class: 'r nw', text: money2(T.labour) }), el('td', { class: 'r nw', text: money2(T.rec) }), el('td', { class: 'r nw', text: money2(T.van) }), el('td', { class: 'r nw', text: money2(T.over) }), el('td', { class: 'r nw', text: money2(T.cost) }), el('td', { class: 'r nw', text: T.priced ? money2(T.price) : '' }), el('td', { class: 'r nw ' + (T.profit >= 0 ? 'good' : 'bad'), text: T.priced ? money2(T.profit) : '' }), el('td', { class: 'r nw', text: T.priced ? pctText(T.profit, T.price) : '' }), el('td', { class: 'r nw', text: T.projN ? money2(T.proj) : '' })])]))
         ])]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'No jobs to show here yet.' }),
-        rows.length ? el('div', { class: 'row' }, [el('button', { class: 'b alt', text: 'Download this table', onclick: function () { downloadReport(rows); } })]) : null,
-        T.priced < rows.filter(function (r) { return r.job; }).length ? el('div', { class: 'sub', style: 'margin:10px 0 0', text: 'Jobs showing "not set" have no bid attached. Type their price in the job’s box below to see profit. The profit total only counts jobs with a price.' }) : null
-      ])
+        el('div', { class: 'row' }, [
+          adding ? null : el('button', { class: 'b', text: 'Add a job we won', onclick: function () { S.form = { type: 'won' }; S.msg = null; render(); } }),
+          rows.length ? el('button', { class: 'b alt', text: 'Download this table', onclick: function () { downloadReport(rows); } }) : null
+        ]),
+        T.priced < rows.filter(function (r) { return r.job; }).length ? el('div', { class: 'sub', style: 'margin:10px 0 0', text: 'Jobs showing "not set" have no price yet. Add it in the job’s box below to see profit. The profit total only counts jobs with a price.' }) : null
+      ]),
+      adding ? wonJobForm() : null,
+      lessonsCard(all)
     ].concat(rows.map(reportJobCard)).concat([
       el('div', { class: 'card' }, [
         el('h2', { text: 'The numbers these reports use' }),
-        el('div', { class: 'sub', text: 'Nobody else can see these. The hourly cost starts at $27 for everyone and the office share at 5%, the same figures your bids use. Leave a person empty to use the standard cost.' }),
-        el('div', { class: 'row', style: 'margin-top:0' }, [el('div', {}, [el('label', { text: 'Standard cost of an hour ($)' }), defRate]), el('div', {}, [el('label', { text: 'Office share of the price (%)' }), over])]),
+        el('div', { class: 'sub', text: 'Nobody else can see these. Leave a person empty to use the standard hourly cost.' }),
+        el('div', { class: 'row', style: 'margin-top:0' }, [el('div', {}, [el('label', { text: 'Standard cost of an hour ($)' }), defRate]), el('div', {}, [el('label', { text: 'Office share of the price (%)' }), over]), el('div', {}, [el('label', { text: 'Cost of an hour of van driving ($)' }), vanBox])]),
         el('table', { style: 'max-width:460px' }, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Person' }), el('th', { text: 'Cost per hour ($)' })])]), el('tbody', {}, people.map(function (u, i) { return el('tr', {}, [el('td', { text: person(u.email) + ' (' + ROLE[u.role] + ')' }), el('td', {}, [rateBoxes[i].box])]); }))]),
         el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Save these numbers', onclick: saveSettings })])
       ])
     ]));
+  }
+
+  // -- Business totals for a week, month, quarter, half year or year
+  var PER = [['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['half', 'Half year'], ['year', 'Year']];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function periodRange(kind, off) {
+    var t = nyDate(), y = +t.slice(0, 4), m = +t.slice(5, 7) - 1;
+    if (kind === 'week') { var s = addDays(monday(t), 7 * off); return { from: s, to: addDays(s, 6), label: 'Week of ' + dayLabel(s) + ', ' + s.slice(0, 4) }; }
+    if (kind === 'month') { var mm = m + off, yy = y + Math.floor(mm / 12), m0 = ((mm % 12) + 12) % 12; return { from: ymd(yy, m0, 1), to: ymd(yy, m0 + 1, 0), label: MONTHS[m0] + ' ' + yy }; }
+    if (kind === 'quarter') { var q = Math.floor(m / 3) + off, qy = y + Math.floor(q / 4), q0 = ((q % 4) + 4) % 4; return { from: ymd(qy, q0 * 3, 1), to: ymd(qy, q0 * 3 + 3, 0), label: 'Quarter ' + (q0 + 1) + ' of ' + qy + ' (' + MONTHS[q0 * 3] + ' to ' + MONTHS[q0 * 3 + 2] + ')' }; }
+    if (kind === 'half') { var h = Math.floor(m / 6) + off, hy = y + Math.floor(h / 2), h0 = ((h % 2) + 2) % 2; return { from: ymd(hy, h0 * 6, 1), to: ymd(hy, h0 * 6 + 6, 0), label: (h0 === 0 ? 'First' : 'Second') + ' half of ' + hy }; }
+    return { from: ymd(y + off, 0, 1), to: ymd(y + off, 11, 31), label: 'Year ' + (y + off) };
+  }
+  var PERYEAR = { week: 52, month: 12, quarter: 4, year: 1 };
+  function overheadIn(o, from, to) {
+    if (o.every === 'once') return o.starts_on >= from && o.starts_on <= to ? Number(o.amount) : 0;
+    var a = o.starts_on > from ? o.starts_on : from, b = o.ends_on && o.ends_on < to ? o.ends_on : to;
+    if (a > b) return 0;
+    return Number(o.amount) * PERYEAR[o.every] / 365 * dayCount(a, b);
+  }
+  function periodData(P) {
+    var all = reportData(), pct = Number(S.settings.overhead_pct) / 100, t = nyDate();
+    var fin = all.filter(function (r) { return r.job && r.status === 'done' && finishDate(r.job) >= P.from && finishDate(r.job) <= P.to; });
+    var d = { fin: fin, revenue: 0, unpriced: 0, hours: 0, labour: 0, rec: 0, driveH: 0, van: 0, ohead: 0, cats: {}, projProfit: 0, projN: 0, actProfit: 0 };
+    fin.forEach(function (r) { if (r.price !== null) { d.revenue += r.price; d.actProfit += r.profit; } else d.unpriced++; if (r.proj && r.proj.profit !== null) { d.projProfit += r.proj.profit; d.projN++; } });
+    S.allHours.forEach(function (e) { var day = nyDate(new Date(e.clock_in_at)); if (day >= P.from && day <= P.to) { var h = hoursOf(e); d.hours += h; d.labour += h * rateOf(e.person_email); } });
+    S.receipts.forEach(function (x) { if (x.spent_on >= P.from && x.spent_on <= P.to) d.rec += Number(x.amount); });
+    S.travel.forEach(function (x) { if (x.travel_date >= P.from && x.travel_date <= P.to) { d.driveH += Number(x.drive_hours); } });
+    d.van = d.driveH * vanRate();
+    d.office = d.revenue * pct;
+    var upTo = P.to > t ? t : P.to; // overhead only up to today, so a period still running is not charged for days that have not happened
+    S.overhead.forEach(function (o) { var v = upTo >= P.from ? overheadIn(o, P.from, upTo) : 0; if (v) { d.ohead += v; d.cats[o.category] = (d.cats[o.category] || 0) + v; } });
+    d.jobCosts = d.labour + d.rec + d.van + d.office;
+    d.net = d.revenue - d.jobCosts - d.ohead;
+    d.running = P.to > t && P.from <= t;
+    return d;
+  }
+  function viewRepPeriod() {
+    var R = S.rep, P = periodRange(R.kind, R.off), d = periodData(P), prev = periodData(periodRange(R.kind, R.off - 1));
+    function line(label, v, cls, sub) { return el('tr', { class: cls || null }, [el('td', {}, [label, sub ? el('div', { class: 'sub', style: 'margin:0', text: sub }) : null]), el('td', { class: 'r nw', text: v })]); }
+    function numCard(l, v, s, cls) { return el('div', { style: 'flex:1 1 170px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fafbfc' }, [el('div', { class: 'sub', style: 'margin:0', text: l }), el('div', { class: cls || '', style: 'font-size:24px;font-weight:600', text: v }), s ? el('div', { class: 'sub', style: 'margin:0', text: s }) : null]); }
+    function vs(now, was) { if (!was && !now) return ''; var x = now - was; return (x >= 0 ? 'up ' : 'down ') + money2(Math.abs(x)) + ' on the one before'; }
+    function download() {
+      var L = [['Bluefox business totals', P.label], ['From', P.from], ['To', P.to], [], ['Money in (jobs finished)', d.revenue.toFixed(2)], ['Labor', d.labour.toFixed(2)], ['Receipts', d.rec.toFixed(2)], ['Van time', d.van.toFixed(2)], ['Office share', d.office.toFixed(2)], ['Overhead', d.ohead.toFixed(2)], ['Profit', d.net.toFixed(2)], ['Hours on the clock', hrs(d.hours)], ['Jobs finished', String(d.fin.length)], [], ['Job finished', 'Price', 'Cost', 'Profit', 'Projected profit']];
+      d.fin.forEach(function (r) { L.push([r.name, r.price !== null ? r.price.toFixed(2) : '', r.cost.toFixed(2), r.profit !== null ? r.profit.toFixed(2) : '', r.proj && r.proj.profit !== null ? r.proj.profit : '']); });
+      saveBlob(L, 'bluefox-totals-' + P.from + '-to-' + P.to + '.csv');
+    }
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Business totals' }),
+        el('div', { class: 'row', style: 'margin:6px 0 10px' }, PER.map(function (k) { return el('button', { class: 'b sm' + (R.kind === k[0] ? '' : ' alt'), text: k[1], onclick: function () { R.kind = k[0]; R.off = 0; render(); } }); })),
+        el('div', { class: 'pager' }, [
+          el('button', { class: 'b alt', text: '‹ Earlier', onclick: function () { R.off--; render(); } }),
+          el('span', { class: 'where', text: P.label + (d.running ? ' (so far)' : '') }),
+          el('button', { class: 'b alt', text: 'Later ›', disabled: R.off >= 0 ? 'disabled' : null, onclick: function () { R.off++; render(); } })
+        ]),
+        el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;margin:4px 0 12px' }, [
+          numCard('Money in', money2(d.revenue), d.fin.length === 1 ? '1 job finished' : d.fin.length + ' jobs finished'),
+          numCard('Job costs', money2(d.jobCosts), hrs(d.hours) + ' hours on the clock'),
+          numCard('Overhead', money2(d.ohead), S.overhead.length ? '' : 'none entered yet'),
+          numCard('Profit', money2(d.net), vs(d.net, prev.net), d.net >= 0 ? 'good' : 'bad')
+        ]),
+        el('table', { style: 'max-width:620px' }, [el('tbody', {}, [
+          line('Money in: jobs finished in this period', money2(d.revenue), null, d.unpriced ? d.unpriced + (d.unpriced === 1 ? ' finished job has' : ' finished jobs have') + ' no price yet, so the total is low.' : null),
+          line('Labor: ' + hrs(d.hours) + ' hours', '−' + money2(d.labour)),
+          line('Receipts', '−' + money2(d.rec)),
+          line('Van time: ' + hrs(d.driveH) + ' hours driven', '−' + money2(d.van)),
+          line('Office share (' + Number(S.settings.overhead_pct) + '% of money in)', '−' + money2(d.office)),
+          line('Left after job costs', money2(d.revenue - d.jobCosts), 'tot')
+        ].concat(Object.keys(d.cats).sort().map(function (c) { return line('Overhead: ' + c, '−' + money2(d.cats[c])); })).concat([
+          line('Profit', money2(d.net), 'tot', d.revenue ? pctText(d.net, d.revenue) + ' of money in' : null)
+        ]))]),
+        el('div', { class: 'sub', style: 'margin:10px 0 0', text: 'How this is counted: money in counts on the day a job is finished. Labor, receipts and van time count on the day they happen, whichever job they belong to. Overhead is spread evenly by day.' }),
+        el('div', { class: 'row' }, [el('button', { class: 'b alt', text: 'Download these totals', onclick: download })])
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Jobs finished in this period (' + d.fin.length + ')' }),
+        d.fin.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Job' })].concat(['Finished', 'Price', 'Cost', 'Profit', 'Projected profit', 'Difference'].map(function (h) { return el('th', { class: 'r', text: h }); })))]),
+          el('tbody', {}, d.fin.map(function (r) {
+            var diff = r.proj && r.proj.profit !== null && r.profit !== null ? r.profit - r.proj.profit : null;
+            return el('tr', {}, [el('td', { text: r.name }), el('td', { class: 'r nw', text: dayLabel(finishDate(r.job)) }), el('td', { class: 'r nw', text: r.price !== null ? money2(r.price) : 'not set' }), el('td', { class: 'r nw', text: money2(r.cost) }), el('td', { class: 'r nw ' + (r.profit === null ? '' : r.profit >= 0 ? 'good' : 'bad'), text: r.profit !== null ? money2(r.profit) : '' }), el('td', { class: 'r nw', text: r.proj && r.proj.profit !== null ? money2(r.proj.profit) : '' }), el('td', { class: 'r nw ' + (diff === null ? '' : diff >= 0 ? 'good' : 'bad'), text: diff === null ? '' : (diff >= 0 ? '+' : '−') + money2(Math.abs(diff)) })]);
+          }))
+        ])]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'No job was finished in this period.' })
+      ])
+    ]);
+  }
+
+  // -- Overhead: insurance and the other costs that belong to no single job
+  var OCATS = ['Insurance', 'Vehicles', 'Office pay', 'Software', 'Rent and storage', 'Phone and internet', 'Marketing', 'Taxes and fees', 'Other'];
+  var EVERY = [['month', 'Every month'], ['week', 'Every week'], ['quarter', 'Every quarter'], ['year', 'Every year'], ['once', 'One time']];
+  function viewRepOverhead() {
+    var name = el('input', { type: 'text', placeholder: 'For example: General liability insurance' }), cat = el('select', {}, OCATS.map(function (c) { return el('option', { value: c, text: c }); }));
+    var amt = el('input', { type: 'text', inputmode: 'decimal', placeholder: '0.00' }), ev = el('select', {}, EVERY.map(function (e) { return el('option', { value: e[0], text: e[1] }); }));
+    var from = el('input', { type: 'date', value: nyDate().slice(0, 8) + '01' }), until = el('input', { type: 'date' });
+    async function add() {
+      var a = toNum(amt.value);
+      if (!name.value.trim() || a === null || a < 0 || !from.value) { say('err', 'Fill in what it is, the amount and the date it starts.'); return; }
+      if (until.value && until.value < from.value) { say('err', 'The end date is before the start date.'); return; }
+      var r = await db.from('overhead_costs').insert({ name: name.value.trim(), category: cat.value, amount: a, every: ev.value, starts_on: from.value, ends_on: ev.value === 'once' ? null : (until.value || null) });
+      if (r.error) { fail(r.error); return; }
+      S.msg = null; await loadAll();
+    }
+    async function drop(o) { var r = await db.from('overhead_costs').delete().eq('id', o.id); if (r.error) { fail(r.error); return; } await loadAll(); }
+    var t = nyDate(), perMonth = S.overhead.reduce(function (s, o) { return s + (o.every === 'once' || o.starts_on > t || (o.ends_on && o.ends_on < t) ? 0 : Number(o.amount) * PERYEAR[o.every] / 12); }, 0);
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Overhead' }),
+        el('div', { class: 'sub', text: 'What it costs to run Bluefox whether or not there is a job on: insurance, van payments, software and the like. These come off the business totals. Typed in for now; once QuickBooks is connected again I can fill them from there.' }),
+        S.overhead.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'What' }), el('th', { text: 'Kind' }), el('th', { class: 'r', text: 'Amount' }), el('th', { text: 'How often' }), el('th', { text: 'From' }), el('th', { text: 'Until' }), el('th', { text: '' })])]),
+          el('tbody', {}, S.overhead.map(function (o) { return el('tr', {}, [el('td', { text: o.name }), el('td', { text: o.category }), el('td', { class: 'r nw', text: money2(o.amount) }), el('td', { text: EVERY.filter(function (e) { return e[0] === o.every; })[0][1] }), el('td', { class: 'nw', text: dayLabel(o.starts_on) + ', ' + o.starts_on.slice(0, 4) }), el('td', { class: 'nw', text: o.ends_on ? dayLabel(o.ends_on) + ', ' + o.ends_on.slice(0, 4) : '' }), el('td', {}, [el('button', { class: 'b no sm', text: 'Remove', onclick: function () { drop(o); } })])]); })
+            .concat([el('tr', { class: 'tot' }, [el('td', { colspan: '2', text: 'Running cost right now' }), el('td', { class: 'r nw', text: money2(perMonth) }), el('td', { colspan: '4', text: 'a month, about ' + money2(perMonth * 12) + ' a year' })])]))
+        ])]) : el('div', { class: 'sub', style: 'margin:0', text: 'Nothing entered yet, so the business totals show job profit only.' })
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Add an overhead cost' }),
+        el('div', { class: 'row', style: 'margin-top:6px' }, [el('div', { class: 'f w' }, [el('label', { text: 'What it is' }), name]), el('div', { class: 'f' }, [el('label', { text: 'Kind' }), cat])]),
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Amount ($)' }), amt]), el('div', { class: 'f' }, [el('label', { text: 'How often' }), ev]), el('div', { class: 'f' }, [el('label', { text: 'Starts (or the date, if one time)' }), from]), el('div', { class: 'f' }, [el('label', { text: 'Ends (leave empty if ongoing)' }), until])]),
+        el('div', { class: 'row' }, [el('button', { class: 'b', text: 'Add it', onclick: add })])
+      ])
+    ]);
+  }
+
+  // -- Vans: maintenance and drive time
+  function viewRepVans() {
+    var t = nyDate(), vName = el('input', { type: 'text', placeholder: 'For example: White Transit' }), vPlate = el('input', { type: 'text' });
+    async function addVan() { if (!vName.value.trim()) { say('err', 'Give the van a name.'); return; } var r = await db.from('vehicles').insert({ name: vName.value.trim(), plate: vPlate.value.trim() || null }); if (r.error) { fail(r.error); return; } S.msg = null; await loadAll(); }
+    var live = S.vehicles.filter(function (v) { return v.active; });
+    var mVan = el('select', {}, live.map(function (v) { return el('option', { value: v.id, text: v.name }); })), mWhat = el('input', { type: 'text', placeholder: 'For example: Oil change' }), mDue = el('input', { type: 'date' }), mMiles = el('input', { type: 'text', inputmode: 'numeric', placeholder: 'optional' });
+    async function addM() {
+      var mi = toNum(mMiles.value);
+      if (!mVan.value || !mWhat.value.trim() || (!mDue.value && mi === null)) { say('err', 'Pick the van, say what is due, and give a date or a mileage.'); return; }
+      var r = await db.from('vehicle_maintenance').insert({ vehicle_id: mVan.value, what: mWhat.value.trim(), due_on: mDue.value || null, due_miles: mi === null ? null : Math.round(mi) });
+      if (r.error) { fail(r.error); return; } S.msg = null; await loadAll();
+    }
+    async function doneM(m) { var r = await db.from('vehicle_maintenance').update({ done_on: t }).eq('id', m.id); if (r.error) { fail(r.error); return; } await loadAll(); }
+    async function dropM(m) { var r = await db.from('vehicle_maintenance').delete().eq('id', m.id); if (r.error) { fail(r.error); return; } await loadAll(); }
+    function vanName(id) { var v = S.vehicles.filter(function (z) { return z.id === id; })[0]; return v ? v.name : ''; }
+    function stateOf(m) {
+      if (m.done_on) return el('span', { class: 'tag new', text: 'Done ' + dayLabel(m.done_on) });
+      if (!m.due_on) return el('span', { class: 'tag new', text: 'By mileage' });
+      if (m.due_on < t) return el('span', { class: 'tag stop', text: 'Overdue' });
+      if (m.due_on <= addDays(t, 14)) return el('span', { class: 'tag flag', text: 'Due soon' });
+      return el('span', { class: 'tag ok', text: 'OK' });
+    }
+    var open = S.maint.filter(function (m) { return !m.done_on; }).sort(function (a, b) { return (a.due_on || '9999') < (b.due_on || '9999') ? -1 : 1; }), done = S.maint.filter(function (m) { return m.done_on; });
+    var byVan = {}; S.travel.forEach(function (x) { var k = x.vehicle_id || ''; byVan[k] = byVan[k] || { h: 0, mi: 0 }; byVan[k].h += Number(x.drive_hours); byVan[k].mi += Number(x.miles || 0); });
+    return el('div', {}, [
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Vans' }),
+        el('div', { class: 'sub', text: 'Typed in for now. Once Fleet Chaser is hooked up, its drive time and maintenance alerts land here by themselves. Van time is added to a job from that job’s box under "Job by job".' }),
+        live.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Van' }), el('th', { text: 'Plate' }), el('th', { class: 'r', text: 'Hours driven on jobs' }), el('th', { class: 'r', text: 'Miles' }), el('th', { text: 'Next thing due' })])]),
+          el('tbody', {}, live.map(function (v) { var nx = open.filter(function (m) { return m.vehicle_id === v.id; })[0], tv = byVan[v.id] || { h: 0, mi: 0 }; return el('tr', {}, [el('td', { text: v.name }), el('td', { text: v.plate || '' }), el('td', { class: 'r', text: hrs(tv.h) }), el('td', { class: 'r', text: tv.mi ? String(Math.round(tv.mi)) : '' }), el('td', {}, nx ? [nx.what + (nx.due_on ? ', ' + dayLabel(nx.due_on) : '') + (nx.due_miles ? ', at ' + Number(nx.due_miles).toLocaleString('en-US') + ' miles' : '') + ' ', stateOf(nx)] : ['Nothing listed'])]); }))
+        ])]) : el('div', { class: 'sub', style: 'margin:0', text: 'No vans added yet.' }),
+        el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Add a van: name' }), vName]), el('div', { class: 'f' }, [el('label', { text: 'Plate (optional)' }), vPlate]), el('button', { class: 'b', text: 'Add van', onclick: addVan })])
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', { text: 'Maintenance' }),
+        open.length ? el('div', { class: 'scroll' }, [el('table', {}, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: 'Van' }), el('th', { text: 'What' }), el('th', { text: 'Due' }), el('th', { text: '' }), el('th', { text: '' })])]),
+          el('tbody', {}, open.map(function (m) { return el('tr', {}, [el('td', { text: vanName(m.vehicle_id) }), el('td', { text: m.what }), el('td', { class: 'nw', text: (m.due_on ? dayLabel(m.due_on) + ', ' + m.due_on.slice(0, 4) : '') + (m.due_miles ? (m.due_on ? ' or ' : '') + Number(m.due_miles).toLocaleString('en-US') + ' miles' : '') }), el('td', {}, [stateOf(m)]), el('td', { class: 'nw' }, [el('button', { class: 'b ok sm', text: 'Mark done', onclick: function () { doneM(m); } }), ' ', el('button', { class: 'b no sm', text: 'Remove', onclick: function () { dropM(m); } })])]); }))
+        ])]) : el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'Nothing is due.' }),
+        live.length ? el('div', { class: 'row' }, [el('div', { class: 'f' }, [el('label', { text: 'Van' }), mVan]), el('div', { class: 'f w' }, [el('label', { text: 'What is due' }), mWhat]), el('div', { class: 'f' }, [el('label', { text: 'Due date' }), mDue]), el('div', { class: 'f' }, [el('label', { text: 'Or at miles' }), mMiles]), el('button', { class: 'b', text: 'Add', onclick: addM })]) : el('div', { class: 'sub', style: 'margin:8px 0 0', text: 'Add a van first.' }),
+        done.length ? el('details', { class: 'fold' }, [el('summary', { text: 'Done (' + done.length + ')' }), el('table', {}, [el('tbody', {}, done.map(function (m) { return el('tr', {}, [el('td', { text: vanName(m.vehicle_id) }), el('td', { text: m.what }), el('td', {}, [stateOf(m)])]); }))])]) : null
+      ])
+    ]);
+  }
+
+  // -- Claude's written review
+  function reviewBody(text) {
+    var out = [], list = null;
+    String(text || '').split('\n').forEach(function (raw) {
+      var l = raw.trim();
+      if (l.slice(0, 2) === '- ') { if (!list) { list = el('ul', { style: 'margin:4px 0 8px 20px;padding:0' }); out.push(list); } list.appendChild(el('li', { text: l.slice(2) })); return; }
+      list = null;
+      if (l) out.push(el('p', { style: 'margin:0 0 10px', text: l }));
+    });
+    return out;
+  }
+  function viewRepReview() {
+    var rv = S.reviews;
+    function head(r) { return r.title + (r.period_start ? ' (' + dayLabel(r.period_start) + ' to ' + dayLabel(r.period_end || r.period_start) + ')' : ''); }
+    return el('div', {}, [
+      el('div', { class: 'card' }, [el('h2', { text: rv.length ? head(rv[0]) : 'Claude’s review' })].concat(rv.length
+        ? [el('div', { class: 'sub', text: 'Written ' + dayLabel(nyDate(new Date(rv[0].written_at))) + '. Claude’s read of the numbers and what to consider changing. Nothing here changes a price or a rule until you approve it.' })].concat(reviewBody(rv[0].body))
+        : [el('div', { class: 'sub', style: 'margin:6px 0 0', text: 'No review has been written yet. A review needs finished jobs with real hours and costs behind them. Ask Claude in chat for one at any time, or have one written on a schedule.' })]))
+    ].concat(rv.slice(1).map(function (r) { return el('details', { class: 'fold' }, [el('summary', { text: head(r) })].concat([el('div', { class: 'card' }, reviewBody(r.body))])); })));
+  }
+
+  function viewReports() {
+    if (!isOwner()) return el('div', { class: 'card', text: 'Reports are for Paul only.' });
+    var R = S.rep, views = [['jobs', 'Job by job'], ['period', 'Business totals'], ['overhead', 'Overhead'], ['vans', 'Vans'], ['review', 'Claude’s review']];
+    var t = nyDate(), due = S.maint.filter(function (m) { return !m.done_on && m.due_on && m.due_on <= addDays(t, 14); }).length;
+    return el('div', {}, [
+      el('div', { class: 'row', style: 'margin:0 0 14px' }, views.map(function (v) { return el('button', { class: 'b' + (R.view === v[0] ? '' : ' alt'), onclick: function () { R.view = v[0]; S.form = null; S.msg = null; render(); } }, [v[1], v[0] === 'vans' && due ? el('span', { class: 'tag stop', style: 'margin-left:6px', text: String(due) }) : null]); })),
+      R.view === 'period' ? viewRepPeriod() : R.view === 'overhead' ? viewRepOverhead() : R.view === 'vans' ? viewRepVans() : R.view === 'review' ? viewRepReview() : viewRepJobs()
+    ]);
   }
 
   // ---- Photos (owner only): every picture anyone has taken, by day ----
@@ -1225,7 +1584,7 @@
     ]);
   }
   function csvCell(v) { v = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
-  function downloadWeek(start) {
+  function downloadWeek(start) { // timesheet
     var lines = [['Name', 'Email', 'Day', 'Job', 'Clock in', 'Clock out', 'Hours', 'In photo', 'Out photo', 'Changed by', 'Why changed', 'Note']];
     S.timesEntries.forEach(function (e) {
       lines.push([person(e.person_email), e.person_email, nyDate(new Date(e.clock_in_at)), jobName(e.job_id), timeLabel(e.clock_in_at), e.clock_out_at ? timeLabel(e.clock_out_at) : 'still on the clock', hrs(hoursOf(e)), e.clock_in_photo ? 'yes' : 'no', e.clock_out_photo ? 'yes' : (e.closed_by ? 'close-out by ' + person(e.closed_by) : 'no'), e.edited_by || '', e.edit_note || '', e.note || '']);
