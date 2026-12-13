@@ -365,11 +365,23 @@
       var r = await db.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
       if (r.error) say('err', 'Sign-in failed. Check the email and password. If this is your first time, choose "First time here".');
     }
+    var sent = 'Check your email for a confirmation link and click it. If the page it opens does not load, that is fine: your email is still confirmed. Come back to this page and sign in.';
+    var working = false;
     async function signUp() {
+      if (working) return; // a second tap while the first is still going used to show a database error
       if (pass.value.length < 6) { say('err', 'Choose a password with at least 6 characters.'); return; }
-      var r = await db.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: window.location.origin } });
-      if (r.error) { fail(r.error); return; }
-      say('info', 'Check your email for a confirmation link and click it. If the page it opens does not load, that is fine: your email is still confirmed. Come back to this page and sign in.');
+      working = true;
+      say('info', 'Setting up your password…');
+      var r;
+      try { r = await db.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: window.location.origin } }); }
+      finally { working = false; }
+      if (r.error) {
+        var m = String(r.error.message || '');
+        // Asked again within a minute: the first request already went through and the email is on its way.
+        if (r.error.status === 429 || /security purposes|rate limit/i.test(m)) { say('info', 'Your confirmation email was already sent a moment ago. ' + sent); return; }
+        fail(r.error); return;
+      }
+      say('info', sent);
     }
     async function forgot() {
       if (!email.value.trim()) { say('err', 'Type your email first, then choose "Forgot password".'); return; }
