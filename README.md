@@ -20,4 +20,6 @@ The page at mg.bluefoxcleaningsolutions.com, where Bluefox approves bids, record
 
 Signing in happens on the main page (`index.html`), which sends managers and crew on to `work.html`. Bids, prices and pricing rules can only be read by office and owner logins; that is enforced in the database, not just on the page. Clock times are stamped by the database and clock photos sit in a private store.
 
-Clocking in needs a photo of the person's face every time (the database refuses a clock-in without one). The **van check** is on everyone's My day screen: tick off the van list, photograph the back of the van, and send. The owner and office keep the van list on the Van list tab; results show on each job and on Crew today.
+Clocking in needs a photo of the person's face every time (the database refuses a clock-in without one).
+
+**Closing out a job** is on the My day screen of anyone allowed to do it: owner, office, managers, and crew ticked "Close out jobs" on the People tab. It records the van checklist and a photo of the back of the van, clocks out everyone still on that job, and marks the job finished if it is the last day. On the earlier days of a longer job people clock out on their own. The owner and office keep the van list on the Van list tab; close-outs show on each job and on Crew today.
