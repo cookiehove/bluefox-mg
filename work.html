@@ -147,6 +147,11 @@
   .clock .acts .b.no { background:#fff; }
   .clock .note { max-width:440px; margin:12px auto 0; text-align:left; }
   .clock .tick { color:#fff; }
+  .clock .veh { margin-top:16px; }
+  .clock .veh .q { font-size:14px; font-weight:600; opacity:.85; }
+  .clock .veh .tick { opacity:1; font-size:17px; padding:10px 12px; margin-top:8px; border:1px solid rgba(255,255,255,.3); border-radius:12px; }
+  .clock .veh .tick:has(input:checked) { background:rgba(255,255,255,.16); border-color:#fff; }
+  .clock .big[disabled] { opacity:.45; cursor:not-allowed; }
 
   /* ---- day, schedule, van, photos ---- */
   .shift { border-top:1px solid var(--line); padding:12px 0 4px; }
@@ -250,7 +255,7 @@
     return;
   }
   var db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  var S = { session: null, ready: false, me: null, tab: null, more: false, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, payOff: {}, rates: {}, settings: { default_hourly: 25, overhead_pct: 5, van_cost_per_hour: 12.5 }, jobMoney: {}, jm: {}, allHours: [], repFilter: 'all', rep: { view: 'jobs', kind: 'month', off: 0 }, overhead: [], vehicles: [], maint: [], travel: [], reviews: [], pulls: [], ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false };
+  var S = { session: null, ready: false, me: null, tab: null, more: false, team: [], jobs: [], shifts: [], weekShifts: [], weekOff: 0, myEntries: [], open: null, dayEntries: [], hoursRows: [], timesOff: 0, timesEntries: [], bids: [], clock: null, clockJob: undefined, clockNote: '', vanItems: [], vanChecks: [], van: null, receipts: [], rc: null, payOff: {}, rates: {}, settings: { default_hourly: 25, overhead_pct: 5, van_cost_per_hour: 12.5 }, jobMoney: {}, jm: {}, allHours: [], repFilter: 'all', rep: { view: 'jobs', kind: 'month', off: 0 }, overhead: [], vehicles: [], maint: [], travel: [], reviews: [], pulls: [], ph: { from: null, to: null, group: 'job', kind: 'all', who: '', job: '', entries: [], shown: 48, urls: {}, asked: {} }, form: null, msg: null, pending: false, live: false, selfWrite: 0, viewer: null, showOff: false, vehList: [], clockVeh: undefined, rule: { van_first: false, senior: null } };
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -318,6 +323,14 @@
   function isLead() { return isOffice() || role() === 'manager'; }
   // Closing out a job: owner, office and managers always can; crew only when Paul has ticked them on the People tab.
   function canClose() { return isLead() || !!(S.me && S.me.can_close_out); }
+  // A field manager runs a job on site: a manager, or crew with the Field manager tick.
+  function isFieldManager(u) { return !!u && (u.role === 'manager' || (u.role === 'crew' && !!u.can_close_out)); }
+  function fieldManager() { return isFieldManager(S.me); }
+  function liveVehicles() { return S.vehList.filter(function (v) { return v.active; }); }
+  function vehName(id) { var v = S.vehList.filter(function (z) { return z.id === id; })[0]; return v ? v.name : 'Vehicle'; }
+  function vehLabel(e) { return e.vehicle_id ? vehName(e.vehicle_id) : (e.no_vehicle ? 'Not driving' : ''); }
+  function needsVehicle() { return fieldManager() && liveVehicles().length > 0; }
+  function vanFirst() { return !!(S.open && S.rule && S.rule.van_first); }
   var ROLE = { owner: 'Owner', office: 'Office', manager: 'Manager', crew: 'Crew' };
   function person(email) {
     for (var i = 0; i < S.team.length; i++) if (S.team[i].email === email) return S.team[i].full_name || email.split('@')[0];
@@ -343,7 +356,7 @@
   }
 
   // ---- loading ----
-  var TEAM_COLS = 'email, full_name, role, active, phone, can_close_out';
+  var TEAM_COLS = 'email, full_name, role, active, phone, can_close_out, manager_rank';
   async function loadMe() {
     var r = await db.from('allowed_users').select(TEAM_COLS).order('full_name');
     S.team = r.error ? [] : (r.data || []);
@@ -368,7 +381,9 @@
       open: db.from('time_entries').select('*').eq('person_email', S.me.email).is('clock_out_at', null).limit(1),
       vanItems: db.from('van_items').select('*').order('sort').order('name'),
       vanChecks: db.from('van_checks').select('*').order('checked_at', { ascending: false }).limit(300),
-      receipts: db.from('receipts').select('*').order('created_at', { ascending: false }).limit(2000)
+      receipts: db.from('receipts').select('*').order('created_at', { ascending: false }).limit(2000),
+      vlist: db.rpc('vehicle_choices'),
+      rule: db.rpc('clock_status')
     };
     if (isLead()) {
       q.day = db.from('time_entries').select('*').or('clock_out_at.is.null,clock_in_at.gte."' + dayStart + '"').order('clock_in_at');
@@ -400,6 +415,8 @@
     if (!S.me) { render(); return; }
     S.jobs = r.jobs; S.shifts = r.shifts; S.weekShifts = r.week; S.myEntries = r.mine; S.open = r.open[0] || null;
     S.vanItems = r.vanItems; S.vanChecks = r.vanChecks; S.receipts = r.receipts;
+    S.vehList = Array.isArray(r.vlist) ? r.vlist : [];
+    S.rule = r.rule && !Array.isArray(r.rule) ? r.rule : { van_first: false, senior: null };
     if (r.rates) {
       S.rates = {}; r.rates.forEach(function (x) { S.rates[x.email] = x.hourly; });
       if (r.settings[0]) S.settings = r.settings[0];
@@ -484,6 +501,7 @@
   async function doClock(skipPhoto) {
     var c = S.clock;
     if (!c || c.busy) return;
+    if (c.kind === 'in' && needsVehicle() && !S.clockVeh) { c.err = 'Tick which vehicle you are taking.'; render(); return; }
     var noteBox = document.getElementById('clocknote');
     if (noteBox) S.clockNote = noteBox.value;
     c.busy = true; c.err = null; render();
@@ -502,12 +520,12 @@
     var pos = await c.posP;
     var args = { p_photo: path, p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null, p_acc: pos ? pos.acc : null };
     var r;
-    if (c.kind === 'in') { args.p_job = S.clockJob || null; r = await db.rpc('clock_in', args); }
+    if (c.kind === 'in') { args.p_job = S.clockJob || null; args.p_vehicle = S.clockVeh && S.clockVeh !== 'none' ? S.clockVeh : null; args.p_no_vehicle = S.clockVeh === 'none'; r = await db.rpc('clock_in', args); }
     else { args.p_note = S.clockNote || null; r = await db.rpc('clock_out', args); }
     if (r.error) { c.busy = false; c.err = r.error.message || 'That did not work. Try again.'; render(); return; }
     var kind = c.kind, row = r.data;
-    endClock(); S.clockNote = ''; S.selfWrite = Date.now();
-    S.msg = { kind: 'info', text: kind === 'in' ? 'You are clocked in at ' + timeLabel(row.clock_in_at) + '.' : 'You are clocked out at ' + timeLabel(row.clock_out_at) + '. Time on the clock: ' + dur(hoursOf(row)) + '.' };
+    endClock(); S.clockNote = ''; S.clockVeh = undefined; S.selfWrite = Date.now();
+    S.msg = { kind: 'info', text: kind === 'in' ? 'You are clocked in at ' + timeLabel(row.clock_in_at) + (row.vehicle_id ? ', taking the ' + vehName(row.vehicle_id) : '') + '.' : 'You are clocked out at ' + timeLabel(row.clock_out_at) + '. Time on the clock: ' + dur(hoursOf(row)) + '.' };
     await loadAll();
   }
   // facing 'user' opens the front camera (a face photo), 'environment' the back camera (the van).
@@ -517,10 +535,13 @@
   }
   function clockCard() {
     var open = S.open, kind = open ? 'out' : 'in', c = S.clock && S.clock.kind === kind ? S.clock : null, kids = [];
+    var mustVan = vanFirst(), needVeh = !open && needsVehicle();
+    if (mustVan) c = null;
     if (open) {
       var since = nyDate(new Date(open.clock_in_at)) === nyDate() ? '' : ' on ' + dayLabel(nyDate(new Date(open.clock_in_at)));
       kids.push(el('div', { class: 'state in', text: 'Clocked in' }));
       kids.push(el('div', { class: 'jobname', text: jobName(open.job_id) }));
+      if (open.vehicle_id || open.no_vehicle) kids.push(el('div', { class: 'since', text: open.vehicle_id ? 'Vehicle: ' + vehName(open.vehicle_id) : 'Not driving a company vehicle' }));
       kids.push(el('div', { class: 'since', text: 'Since ' + timeLabel(open.clock_in_at) + since }));
       kids.push(el('div', { class: 'timer', id: 'ticker', text: dur(hoursOf(open)) }));
     } else {
@@ -533,8 +554,22 @@
       sel.value = S.clockJob;
       if (c && c.busy) sel.disabled = true;
       kids.push(el('div', { class: 'pick' }, [el('label', { for: 'clockjob', text: 'Which job are you working?' }), sel]));
+      if (needVeh) {
+        if (S.clockVeh && S.clockVeh !== 'none' && !liveVehicles().some(function (v) { return v.id === S.clockVeh; })) S.clockVeh = undefined;
+        var vr = function (val, text) {
+          var rb = el('input', { type: 'radio', name: 'clockveh', checked: S.clockVeh === val, disabled: c && c.busy ? 'disabled' : null, onchange: function () { if (rb.checked) { S.clockVeh = val; if (S.clock) S.clock.err = null; render(); } } });
+          return el('label', { class: 'tick' }, [rb, el('span', { text: text })]);
+        };
+        kids.push(el('div', { class: 'pick veh', role: 'radiogroup', 'aria-label': 'Which vehicle are you taking?' }, [el('div', { class: 'q', text: 'Which vehicle are you taking?' })].concat(liveVehicles().map(function (v) { return vr(v.id, v.name); })).concat([vr('none', 'Not driving a company vehicle')])));
+      }
     }
-    if (!c) {
+    if (mustVan) {
+      kids.push(el('button', { class: 'b big out', text: 'Do the van check to clock out', onclick: function () { startVan(); setTimeout(function () { var n = document.getElementById('vancard'); if (n && n.scrollIntoView) n.scrollIntoView({ block: 'start' }); }, 80); } }));
+      kids.push(el('div', { class: 'hint', text: open.job_id ? 'You are the manager on this job. Tick off the van and take the photo of the back of it. That clocks you out, along with anyone still on the job.' : 'You took a company vehicle. Tick off the van and take the photo of the back of it. That clocks you out.' }));
+    } else if (!c && needVeh && !S.clockVeh) {
+      kids.push(el('button', { class: 'b big in', disabled: 'disabled', text: 'Clock in' }));
+      kids.push(el('div', { class: 'hint', text: 'Tick which vehicle you are taking first.' }));
+    } else if (!c) {
       kids.push(cameraLabel(open ? 'Clock out' : 'Clock in', 'b big ' + kind, 'user', function (f) { gotPhoto(kind, f); }));
       kids.push(el('div', { class: 'hint', text: 'This opens your camera. Take a photo of your face, then confirm.' }));
     } else {
@@ -554,12 +589,14 @@
   setInterval(function () { var n = document.getElementById('ticker'); if (n && S.open) n.textContent = dur(hoursOf(S.open)); }, 20000);
 
   // ---- Close-out: the van checklist and photo, and everyone still on the job is clocked out ----
+  var NOJOB = '__none';
+  function selfVan() { return !!(S.open && !S.open.job_id && vanFirst()); }
   function endVan() { if (S.van && S.van.url) { try { URL.revokeObjectURL(S.van.url); } catch (e) {} } S.van = null; }
   function keepVanNote() { var n = document.getElementById('vannote'); if (n && S.van) S.van.note = n.value; }
   async function loadOnJob() {
     var v = S.van; if (!v) return;
     var job = v.job; v.on = null;
-    if (!job) { v.on = []; return; }
+    if (!job || job === NOJOB) { v.on = []; return; }
     var r = await db.rpc('who_is_on_job', { p_job: job });
     if (S.van !== v || v.job !== job) return;
     v.on = r.error ? [] : (r.data || []);
@@ -569,6 +606,7 @@
     var t = nyDate(), mine = S.shifts.filter(function (s) { return s.work_date === t && s.person_email === S.me.email; }).map(function (s) { return s.job_id; });
     var open = openJobs(), pick = S.open && S.open.job_id ? S.open.job_id : (mine[0] || '');
     if (!open.some(function (j) { return j.id === pick; })) pick = open.length === 1 ? open[0].id : '';
+    if (selfVan()) pick = NOJOB;
     S.van = { job: pick, on: null, done: null, ticks: {}, note: '', file: null, url: null, posP: null, busy: false, err: null };
     S.msg = null; render(); loadOnJob();
   }
@@ -588,17 +626,18 @@
     if (!v.job) return stop('Pick the job you are closing out.');
     if (!v.file) return stop('Take a photo of the back of the van first.');
     if (missing && !v.note.trim()) return stop((missing === 1 ? '1 item is' : missing + ' items are') + ' not ticked. Write what happened to ' + (missing === 1 ? 'it' : 'them') + ' in the box.');
-    if (v.done === null) return stop('Say whether this is the last day of the job or you are coming back.');
+    var nojob = v.job === NOJOB;
+    if (!nojob && v.done === null) return stop('Say whether this is the last day of the job or you are coming back.');
     v.busy = true; v.err = null; render();
     var up = await uploadPhoto('van', v.file);
     if (up.error) { v.busy = false; v.err = 'The photo did not go through. Check your signal and try again. Nobody has been clocked out yet.'; render(); return; }
     var pos = v.posP ? await v.posP : null;
-    var name = jobName(v.job);
-    var r = await db.rpc('close_out_job', { p_job: v.job, p_photo: up.path, p_items: items, p_note: v.note.trim() || null, p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null, p_done: v.done });
+    var name = nojob ? '' : jobName(v.job);
+    var r = await db.rpc('close_out_job', { p_job: nojob ? null : v.job, p_photo: up.path, p_items: items, p_note: v.note.trim() || null, p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null, p_done: nojob ? null : v.done });
     if (r.error) { v.busy = false; v.err = (r.error.message || 'That did not work.') + ' Nobody has been clocked out yet.'; render(); return; }
     var n = r.data && r.data.clocked_out ? r.data.clocked_out : 0, done = v.done;
     endVan(); S.selfWrite = Date.now();
-    S.msg = { kind: 'info', text: name + ' is closed out. ' + (n ? (n === 1 ? '1 person was' : n + ' people were') + ' clocked out.' : 'Nobody was still on the clock.') + (done ? ' The job is marked finished.' : ' The job stays open for the next day.') + (missing ? ' The office will see ' + (missing === 1 ? '1 item' : missing + ' items') + ' not ticked.' : '') };
+    S.msg = nojob ? { kind: 'info', text: 'The van check is in and you are clocked out.' + (missing ? ' The office will see ' + (missing === 1 ? '1 item' : missing + ' items') + ' not ticked.' : '') } : { kind: 'info', text: name + ' is closed out. ' + (n ? (n === 1 ? '1 person was' : n + ' people were') + ' clocked out.' : 'Nobody was still on the clock.') + (done ? ' The job is marked finished.' : ' The job stays open for the next day.') + (missing ? ' The office will see ' + (missing === 1 ? '1 item' : missing + ' items') + ' not ticked.' : '') };
     await loadAll();
   }
   function vanResult(c) {
@@ -610,16 +649,18 @@
     var v = S.van;
     if (!v) {
       var t = nyDate(), last = S.vanChecks.filter(function (c) { return c.person_email === S.me.email && nyDate(new Date(c.checked_at)) === t; })[0];
-      return el('div', { class: 'card' }, [
-        el('h2', { text: 'Close out a job' }),
-        el('div', { class: 'sub', text: 'On the last day of a job: tick off the van, take a photo of the back of it, and everyone still on the job is clocked out. On the earlier days of a longer job, everyone just clocks out on their own.' }),
-        last ? el('div', { class: 'okbox', text: 'You closed out ' + jobName(last.job_id) + ' today at ' + timeLabel(last.checked_at) + '.' }) : null,
-        openJobs().length ? el('button', { class: 'b', text: last ? 'Close out another job' : 'Start the close-out', onclick: startVan }) : el('div', { class: 'sub', style: 'margin:0', text: 'There are no open jobs to close out.' })
+      return el('div', { class: 'card', id: 'vancard' }, [
+        el('h2', { text: 'Van check and close-out' }),
+        el('div', { class: 'sub', text: 'The manager on the job does this before clocking out, every day: tick off the van and take a photo of the back of it. Everyone still on the job is clocked out with you, and you say whether the job is finished or you are coming back.' }),
+        S.rule && S.rule.senior ? el('div', { class: 'msg info', style: 'margin:0 0 10px', text: S.rule.senior + ' is the manager on this job, so ' + S.rule.senior + ' does the van check and close-out. You can clock out on your own.' }) : null,
+        last ? el('div', { class: 'okbox', text: (last.job_id ? 'You closed out ' + jobName(last.job_id) : 'You sent a van check') + ' today at ' + timeLabel(last.checked_at) + '.' }) : null,
+        (openJobs().length || selfVan()) ? el('button', { class: 'b', text: last ? 'Do another van check' : 'Start the van check', onclick: startVan }) : el('div', { class: 'sub', style: 'margin:0', text: 'There are no open jobs to close out.' })
       ]);
     }
     var sel = el('select', { id: 'vanjob', disabled: v.busy ? 'disabled' : null, onchange: function () { keepVanNote(); v.job = sel.value; v.err = null; render(); loadOnJob(); } },
-      [el('option', { value: '', text: 'Pick a job' })].concat(openJobs().map(function (j) { return el('option', { value: j.id, text: j.name }); })));
+      [el('option', { value: '', text: 'Pick a job' })].concat(openJobs().map(function (j) { return el('option', { value: j.id, text: j.name }); })).concat(selfVan() || v.job === NOJOB ? [el('option', { value: NOJOB, text: 'Shop / no job (clocks out just me)' })] : []));
     sel.value = v.job || '';
+    var nojob = v.job === NOJOB;
     function count() { var n = S.vanItems.filter(function (it) { return v.ticks[it.id]; }).length; return n + ' of ' + S.vanItems.length + ' ticked'; }
     var rows = S.vanItems.map(function (it) {
       var cb = el('input', { type: 'checkbox', checked: !!v.ticks[it.id], disabled: v.busy ? 'disabled' : null, onchange: function () { v.ticks[it.id] = cb.checked; var c = document.getElementById('vancount'); if (c) c.textContent = count(); } });
@@ -627,6 +668,7 @@
     });
     var who;
     if (!v.job) who = null;
+    else if (nojob) who = el('div', { class: 'msg info', style: 'margin:10px 0 0', text: 'You are not on a job, so this clocks out just you.' });
     else if (v.on === null) who = el('div', { class: 'sub', style: 'margin:8px 0 0', text: 'Checking who is on the clock…' });
     else if (!v.on.length) who = el('div', { class: 'msg info', style: 'margin:10px 0 0', text: 'Nobody is on the clock for this job right now, so nobody will be clocked out.' });
     else who = el('div', { class: 'warn' }, [el('b', { text: 'This will clock out ' + (v.on.length === 1 ? '1 person' : v.on.length + ' people') + ': ' }), v.on.map(function (o) { return person(o.person_email) + ' (in at ' + timeLabel(o.clock_in_at) + ')'; }).join(', ') + '.']);
@@ -634,8 +676,8 @@
       var rb = el('input', { type: 'radio', name: 'vandone', checked: v.done === val, disabled: v.busy ? 'disabled' : null, onchange: function () { if (rb.checked) v.done = val; } });
       return el('label', { class: 'tick' }, [rb, el('span', { text: text })]);
     }
-    return el('div', { class: 'card' }, [
-      el('h2', { text: 'Close out a job' }),
+    return el('div', { class: 'card', id: 'vancard' }, [
+      el('h2', { text: 'Van check and close-out' }),
       el('div', { style: 'margin-top:8px' }, [el('label', { for: 'vanjob', text: 'Which job are you closing out?' }), sel]),
       who,
       el('h3', { style: 'margin-top:16px', text: 'What is in the van' }),
@@ -646,12 +688,12 @@
       v.url ? el('img', { class: 'shot2', src: v.url, alt: 'The van photo you just took' }) : null,
       v.busy ? null : cameraLabel(v.url ? 'Retake the photo' : 'Take the photo', v.url ? 'b alt' : 'b', 'environment', gotVanPhoto),
       el('div', { style: 'margin-top:12px' }, [el('label', { for: 'vannote', text: 'Anything missing, broken or running low?' }), el('textarea', { id: 'vannote', value: v.note, disabled: v.busy ? 'disabled' : null })]),
-      el('h3', { style: 'margin-top:16px', text: 'Is this the last day of this job?' }),
-      radio(true, 'Yes, the job is finished'),
-      radio(false, 'No, we are coming back. Just clock everyone out for today'),
+      nojob ? null : el('h3', { style: 'margin-top:16px', text: 'Is this the last day of this job?' }),
+      nojob ? null : radio(true, 'Yes, the job is finished'),
+      nojob ? null : radio(false, 'No, we are coming back. Just clock everyone out for today'),
       v.err ? el('div', { class: 'msg err', style: 'margin:12px 0 0', text: v.err }) : null,
       el('div', { class: 'row' }, [
-        el('button', { class: 'b ok', disabled: v.busy ? 'disabled' : null, text: v.busy ? 'Closing out…' : 'Close out and clock everyone out', onclick: submitVan }),
+        el('button', { class: 'b ok', disabled: v.busy ? 'disabled' : null, text: v.busy ? 'Closing out…' : (nojob ? 'Send the van check and clock out' : 'Close out and clock everyone out'), onclick: submitVan }),
         v.busy ? null : el('button', { class: 'b alt', text: 'Cancel', onclick: function () { endVan(); render(); } })
       ])
     ]));
@@ -1504,11 +1546,11 @@
       el('div', { class: 'card' }, [
         el('h2', { text: 'On the clock now (' + open.length + ')' }),
         open.length ? el('div', { class: 'scroll' }, [el('table', {}, [
-          el('thead', {}, [el('tr', {}, ['Who', 'Job', 'Since', 'So far', 'Photo', 'Where'].map(function (h) { return el('th', { text: h }); }))]),
+          el('thead', {}, [el('tr', {}, ['Who', 'Job', 'Vehicle', 'Since', 'So far', 'Photo', 'Where'].map(function (h) { return el('th', { text: h }); }))]),
           el('tbody', {}, open.map(function (e) {
             var old = nyDate(new Date(e.clock_in_at)) !== t;
             return el('tr', {}, [
-              el('td', { text: person(e.person_email) }), el('td', { text: jobName(e.job_id) }),
+              el('td', { text: person(e.person_email) }), el('td', { text: jobName(e.job_id) }), el('td', { text: vehLabel(e) }),
               el('td', { class: 'nw' }, [timeLabel(e.clock_in_at), old ? ' ' : null, old ? el('span', { class: 'tag stop', text: 'since ' + dayLabel(nyDate(new Date(e.clock_in_at))) }) : null]),
               el('td', { class: 'nw', text: dur(hoursOf(e)) }),
               el('td', {}, [photoBtn(e.clock_in_photo, 'See photo', person(e.person_email) + ', clock in ' + timeLabel(e.clock_in_at))]),
@@ -1692,7 +1734,7 @@
       return el('tr', {}, [
         o.who ? el('td', { text: who }) : null,
         o.date ? el('td', { class: 'nw', text: dayLabel(nyDate(new Date(e.clock_in_at))) }) : null,
-        el('td', { text: jobName(e.job_id) }),
+        el('td', {}, [jobName(e.job_id), e.vehicle_id ? el('div', { class: 'sub', style: 'margin:0', text: vehName(e.vehicle_id) }) : null]),
         el('td', { class: 'nw', text: timeLabel(e.clock_in_at) }),
         el('td', { class: 'nw', text: e.clock_out_at ? timeLabel(e.clock_out_at) + (nyDate(new Date(e.clock_out_at)) !== nyDate(new Date(e.clock_in_at)) ? ' (' + dayLabel(nyDate(new Date(e.clock_out_at))) + ')' : '') : '' }),
         el('td', { class: 'r nw', text: hrs(h) }),
@@ -1753,9 +1795,9 @@
   }
   function csvCell(v) { v = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
   function downloadWeek(start) { // timesheet
-    var lines = [['Name', 'Email', 'Day', 'Job', 'Clock in', 'Clock out', 'Hours', 'In photo', 'Out photo', 'Changed by', 'Why changed', 'Note']];
+    var lines = [['Name', 'Email', 'Day', 'Job', 'Vehicle', 'Clock in', 'Clock out', 'Hours', 'In photo', 'Out photo', 'Changed by', 'Why changed', 'Note']];
     S.timesEntries.forEach(function (e) {
-      lines.push([person(e.person_email), e.person_email, nyDate(new Date(e.clock_in_at)), jobName(e.job_id), timeLabel(e.clock_in_at), e.clock_out_at ? timeLabel(e.clock_out_at) : 'still on the clock', hrs(hoursOf(e)), e.clock_in_photo ? 'yes' : 'no', e.clock_out_photo ? 'yes' : (e.closed_by ? 'close-out by ' + person(e.closed_by) : 'no'), e.edited_by || '', e.edit_note || '', e.note || '']);
+      lines.push([person(e.person_email), e.person_email, nyDate(new Date(e.clock_in_at)), jobName(e.job_id), vehLabel(e), timeLabel(e.clock_in_at), e.clock_out_at ? timeLabel(e.clock_out_at) : 'still on the clock', hrs(hoursOf(e)), e.clock_in_photo ? 'yes' : 'no', e.clock_out_photo ? 'yes' : (e.closed_by ? 'close-out by ' + person(e.closed_by) : 'no'), e.edited_by || '', e.edit_note || '', e.note || '']);
     });
     var blob = new Blob([lines.map(function (l) { return l.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv' });
     var a = el('a', { href: URL.createObjectURL(blob), download: 'bluefox-hours-week-of-' + start + '.csv' });
@@ -1824,7 +1866,7 @@
     return el('div', {}, [
       el('div', { class: 'card' }, [
         el('h2', { text: 'People' }),
-        el('div', { class: 'sub', text: isOwner() ? 'Everyone who can sign in. Tick "Field manager" for crew who run a job on site: they can close out a job (which clocks out everyone on it) and add receipts. Switching someone off stops their login and keeps their hours on record.' : 'Everyone who can sign in. Only Paul can add or change people.' }),
+        el('div', { class: 'sub', text: isOwner() ? 'Everyone who can sign in. Tick "Field manager" for crew who run a job on site: they tick their vehicle when they clock in, do the van check and close-out (which clocks out everyone on the job) and add receipts. When two field managers are on the same job, the one with the lower number is in charge, and only that person does the van check and close-out. Switching someone off stops their login and keeps their hours on record.' : 'Everyone who can sign in. Only Paul can add or change people.' }),
         el('div', { class: 'scroll' }, [el('table', {}, [
           el('thead', {}, [el('tr', {}, ['Name', 'Email', 'Can do', 'Field manager', 'Phone', ''].map(function (h) { return el('th', { text: h }); }))]),
           el('tbody', {}, list.map(function (u) {
@@ -1835,10 +1877,16 @@
               el('td', {}, [u.full_name || '', !u.active ? ' ' : null, !u.active ? el('span', { class: 'tag stop', text: 'Switched off' }) : null]),
               el('td', { text: u.email }),
               el('td', {}, [rs || ROLE[u.role]]),
-              el('td', {}, [u.role !== 'crew' ? 'Yes' : (isOwner() && u.active ? (function () {
-                var cb = el('input', { type: 'checkbox', checked: !!u.can_close_out, style: 'width:22px;height:22px', 'aria-label': 'Make ' + person(u.email) + ' a field manager', onchange: function () { change(u, { can_close_out: cb.checked }); } });
+              el('td', { class: 'nw' }, [u.role !== 'crew' ? 'Yes' : (isOwner() && u.active ? (function () {
+                var cb = el('input', { type: 'checkbox', checked: !!u.can_close_out, style: 'width:22px;height:22px;vertical-align:middle', 'aria-label': 'Make ' + person(u.email) + ' a field manager', onchange: function () { change(u, { can_close_out: cb.checked }); } });
                 return cb;
-              })() : (u.can_close_out ? 'Yes' : 'No'))]),
+              })() : (u.can_close_out ? 'Yes' : 'No')),
+              isFieldManager(u) && u.active ? (isOwner() ? (function () {
+                var names = ['No order', '1st in charge', '2nd', '3rd', '4th', '5th', '6th'];
+                var rk = el('select', { style: 'width:auto;margin-left:10px;vertical-align:middle', 'aria-label': 'Where ' + person(u.email) + ' comes when two field managers are on one job', onchange: function () { change(u, { manager_rank: rk.value ? Number(rk.value) : null }); } }, names.map(function (n, i) { return el('option', { value: i ? String(i) : '', text: n }); }));
+                rk.value = u.manager_rank ? String(u.manager_rank) : '';
+                return rk;
+              })() : (u.manager_rank ? ' (number ' + u.manager_rank + ' in charge)' : '')) : null]),
               el('td', { text: u.phone || '' }),
               el('td', {}, [canEdit ? el('button', { class: 'b alt sm', text: u.active ? 'Switch off' : 'Switch back on', onclick: function () { change(u, { active: !u.active }); } }) : null])
             ]);
