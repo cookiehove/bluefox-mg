@@ -789,6 +789,20 @@
       if (r.error) { fail(r.error); return; }
       await loadAll();
     }
+    // The bid was already sent by hand (email, phone, or typed into PlanHub by a person). Move it to Approved, marked as sent, so nobody sends it twice.
+    async function sentByHand() {
+      var p = toNum(priceIn.value);
+      if (p === null || p <= 0) { say('err', 'Type the price that was sent in the price box first, then press Sent manually.'); return; }
+      var total = Math.round((p + addOnSum(extras)) * 100) / 100;
+      if (!window.confirm('Mark "' + b.project_name + '" as sent manually at ' + money2(total) + '?\n\nIt moves to Approved, marked as already sent. It will not be sent in PlanHub again.')) return;
+      var who = S.session.user.email, at = new Date().toISOString();
+      var nd = Object.assign({}, b.details || {});
+      nd.sent_manually = { by: who, at: at, price: total, cleaning_price: p };
+      var r = await db.from('bids').update({ status: 'submitted', submitted_bid: total, submitted_on: today(), approved_by: who, approved_at: at, planhub_sent_at: at, planhub_sent_by: who + ' (sent manually)', details: nd }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      b.details = nd; delete S.price[b.id];
+      S.msg = { kind: 'info', text: 'Marked as sent manually: ' + b.project_name + ' at ' + money2(total) + '. It is now under Approved.' }; await loadAll();
+    }
     var flags = (Array.isArray(d.flags) ? d.flags : []).map(flagParts);
     flags = flags.filter(function (f) { return f.stop; }).concat(flags.filter(function (f) { return !f.stop; }));
     var showAll = !!S.open[b.id];
@@ -853,7 +867,8 @@
         el('button', { class: 'b ok', text: 'Approve', onclick: function () { approve(false); } }),
         anyBtn,
         el('button', { class: 'b alt', text: 'Preview bid sheet', onclick: function () { var p = toNum(priceIn.value); if (p === null || p <= 0) { say('err', 'Enter the cleaning price first.'); return; } openSheet(b, Math.round((p + addOnSum(extras)) * 100) / 100); } }),
-        el('button', { class: 'b no', text: 'Not bidding', onclick: skip })
+        el('button', { class: 'b no', text: 'Not bidding', onclick: skip }),
+        el('button', { class: 'b alt', text: 'Sent manually', title: 'Use this when the bid was already sent by hand. It moves to Approved, marked as sent.', onclick: sentByHand })
       ]),
       el('div', { style: 'margin-top:14px' }, [
         fold('Questions for the contractor', strings(d.questions).length, strings(d.questions).length ? [bullets(strings(d.questions))] : []),
@@ -973,8 +988,9 @@
       S.msg = null; await loadAll();
     }
     var inPlanhub = !!b.planhub_sent_at;
+    var byHand = inPlanhub && /sent manually/i.test(String(b.planhub_sent_by || ''));
     return el('div', { class: 'card' }, [
-      el('span', { class: 'pill ' + (inPlanhub ? 'ok' : 'wait'), text: inPlanhub ? 'Sent in PlanHub ' + when(b.planhub_sent_at) : 'Approved. Not sent in PlanHub yet' }),
+      el('span', { class: 'pill ' + (inPlanhub ? 'ok' : 'wait'), text: byHand ? 'Sent manually ' + when(b.planhub_sent_at) : inPlanhub ? 'Sent in PlanHub ' + when(b.planhub_sent_at) : 'Approved. Not sent in PlanHub yet' }),
       el('h2', { text: b.project_name }),
       el('div', { class: 'sub', text: cname(b) + ' · approved ' + (b.submitted_on || '') + ' · ' + money(n.price) + ' (' + rate(n.perSq) + ')' + (b.approved_by ? ' · by ' + b.approved_by : '') }),
       settleLines(b),
