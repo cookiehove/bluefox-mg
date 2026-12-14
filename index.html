@@ -794,14 +794,14 @@
       var p = toNum(priceIn.value);
       if (p === null || p <= 0) { say('err', 'Type the price that was sent in the price box first, then press Sent manually.'); return; }
       var total = Math.round((p + addOnSum(extras)) * 100) / 100;
-      if (!window.confirm('Mark "' + b.project_name + '" as sent manually at ' + money2(total) + '?\n\nIt moves to Approved, marked as already sent. It will not be sent in PlanHub again.')) return;
+      if (!window.confirm('Mark "' + b.project_name + '" as sent manually at ' + money2(total) + '?\n\nIt moves to the Sent manually section. It will not be submitted through this app or sent in PlanHub again.')) return;
       var who = S.session.user.email, at = new Date().toISOString();
       var nd = Object.assign({}, b.details || {});
       nd.sent_manually = { by: who, at: at, price: total, cleaning_price: p };
       var r = await db.from('bids').update({ status: 'submitted', submitted_bid: total, submitted_on: today(), approved_by: who, approved_at: at, planhub_sent_at: at, planhub_sent_by: who + ' (sent manually)', details: nd }).eq('id', b.id);
       if (r.error) { fail(r.error); return; }
       b.details = nd; delete S.price[b.id];
-      S.msg = { kind: 'info', text: 'Marked as sent manually: ' + b.project_name + ' at ' + money2(total) + '. It is now under Approved.' }; await loadAll();
+      S.msg = { kind: 'info', text: 'Marked as sent manually: ' + b.project_name + ' at ' + money2(total) + '. It is now under Sent manually.' }; await loadAll();
     }
     var flags = (Array.isArray(d.flags) ? d.flags : []).map(flagParts);
     flags = flags.filter(function (f) { return f.stop; }).concat(flags.filter(function (f) { return !f.stop; }));
@@ -868,7 +868,7 @@
         anyBtn,
         el('button', { class: 'b alt', text: 'Preview bid sheet', onclick: function () { var p = toNum(priceIn.value); if (p === null || p <= 0) { say('err', 'Enter the cleaning price first.'); return; } openSheet(b, Math.round((p + addOnSum(extras)) * 100) / 100); } }),
         el('button', { class: 'b no', text: 'Not bidding', onclick: skip }),
-        el('button', { class: 'b alt', text: 'Sent manually', title: 'Use this when the bid was already sent by hand. It moves to Approved, marked as sent.', onclick: sentByHand })
+        el('button', { class: 'b alt', text: 'Sent manually', title: 'Use this when the bid was already sent by hand. It moves to the Sent manually section.', onclick: sentByHand })
       ]),
       el('div', { style: 'margin-top:14px' }, [
         fold('Questions for the contractor', strings(d.questions).length, strings(d.questions).length ? [bullets(strings(d.questions))] : []),
@@ -1204,7 +1204,10 @@
       S.sheet = null;
     }
     var waiting = S.bids.filter(function (b) { return b.status === 'draft'; });
-    var sent = S.bids.filter(function (b) { return b.status === 'submitted'; });
+    // Bids a person already sent by hand get their own section, apart from the ones approved here.
+    function byHandBid(b) { return /sent manually/i.test(String(b.planhub_sent_by || '')); }
+    var sent = S.bids.filter(function (b) { return b.status === 'submitted' && !byHandBid(b); });
+    var manual = S.bids.filter(function (b) { return b.status === 'submitted' && byHandBid(b); });
     function paged(kind, items, card, emptyText) {
       if (!items.length) return el('div', { class: 'card empty', text: emptyText });
       var i = -1;
@@ -1222,10 +1225,11 @@
       var many = items.length > 1;
       return el('div', {}, [many ? bar() : null, card(items[i]), many ? bar() : null]);
     }
-    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Approved', sent.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
+    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Approved', sent.length], ['manual', 'Sent manually', manual.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
     var body;
     if (S.tab === 'approve') body = el('div', {}, [changesCard(), paged('approve', waiting, approveCard, 'Nothing is waiting for approval.')]);
     else if (S.tab === 'sent') body = paged('sent', sent, sentCard, 'No approved bids are waiting for an answer.');
+    else if (S.tab === 'manual') body = paged('manual', manual, sentCard, 'No bids have been marked as sent manually.');
     else if (S.tab === 'results') body = viewResults();
     else if (S.tab === 'contractors') body = viewContractors();
     else if (S.tab === 'rules') body = viewRules();
