@@ -987,12 +987,21 @@
       if (r.error) { fail(r.error); return; }
       S.msg = null; await loadAll();
     }
+    // Undo for a bid marked Sent manually by mistake. It goes back to Needs approval, never into Approved, so it cannot be picked up for sending in PlanHub.
+    async function undoByHand() {
+      if (!window.confirm('Move "' + b.project_name + '" back to Needs approval?\n\nUse this only if Sent manually was pressed by mistake.')) return;
+      var nd = Object.assign({}, b.details || {}); delete nd.sent_manually;
+      var r = await db.from('bids').update({ status: 'draft', submitted_bid: null, submitted_on: null, approved_by: null, approved_at: null, planhub_sent_at: null, planhub_sent_by: null, details: nd }).eq('id', b.id);
+      if (r.error) { fail(r.error); return; }
+      S.msg = { kind: 'info', text: 'Moved back to Needs approval: ' + b.project_name + '.' }; await loadAll();
+    }
     var inPlanhub = !!b.planhub_sent_at;
     var byHand = inPlanhub && /sent manually/i.test(String(b.planhub_sent_by || ''));
     return el('div', { class: 'card' }, [
       el('span', { class: 'pill ' + (inPlanhub ? 'ok' : 'wait'), text: byHand ? 'Sent manually ' + when(b.planhub_sent_at) : inPlanhub ? 'Sent in PlanHub ' + when(b.planhub_sent_at) : 'Approved. Not sent in PlanHub yet' }),
       el('h2', { text: b.project_name }),
       el('div', { class: 'sub', text: cname(b) + ' · approved ' + (b.submitted_on || '') + ' · ' + money(n.price) + ' (' + rate(n.perSq) + ')' + (b.approved_by ? ' · by ' + b.approved_by : '') }),
+      byHand ? el('div', { class: 'past' }, [el('span', { class: 'tag new', text: 'Price set by hand' }), ' This bid was sent outside this app. Its price may be old or new pricing, so the pricing rules were not applied to it. The cost and profit shown are for reference only.']) : null,
       settleLines(b),
       reviewBlock(b),
       open ? el('div', { class: 'row' }, [
@@ -1006,7 +1015,7 @@
         inPlanhub ? null : el('button', { class: 'b alt', text: 'Mark as sent in PlanHub', onclick: function () { markSent(true); } }),
         el('button', { class: 'b ok', text: 'Won', onclick: won }),
         el('button', { class: 'b no', text: 'Lost', onclick: function () { S.lostOpen = b.id; render(); } }),
-        inPlanhub ? el('button', { class: 'linkbtn', text: 'Not sent after all', onclick: function () { markSent(false); } }) : null
+        byHand ? el('button', { class: 'linkbtn', text: 'Undo sent manually', onclick: undoByHand }) : inPlanhub ? el('button', { class: 'linkbtn', text: 'Not sent after all', onclick: function () { markSent(false); } }) : null
       ]),
       thread(b)
     ]);
