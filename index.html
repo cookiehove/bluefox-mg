@@ -1212,11 +1212,36 @@
       if (sb) return viewSheet(sb, S.sheet.price);
       S.sheet = null;
     }
-    var waiting = S.bids.filter(function (b) { return b.status === 'draft'; });
     // Bids a person already sent by hand get their own section, apart from the ones approved here.
     function byHandBid(b) { return /sent manually/i.test(String(b.planhub_sent_by || '')); }
-    var sent = S.bids.filter(function (b) { return b.status === 'submitted' && !byHandBid(b); });
+    // Bids that cannot go through this app or PlanHub any more (for example the due date passed) carry details.manual_approval
+    // with a reason. They leave Needs approval and Approved and show under "To be approved manually" until a person deals with them.
+    function manualApprovalBid(b) { return !!(b.details && b.details.manual_approval) && (b.status === 'draft' || (b.status === 'submitted' && !b.planhub_sent_at)); }
+    var waiting = S.bids.filter(function (b) { return b.status === 'draft' && !manualApprovalBid(b); });
+    var sent = S.bids.filter(function (b) { return b.status === 'submitted' && !byHandBid(b) && !manualApprovalBid(b); });
     var manual = S.bids.filter(function (b) { return b.status === 'submitted' && byHandBid(b); });
+    var toManual = S.bids.filter(manualApprovalBid);
+    function manualApprovalCard(b) {
+      var m = b.details.manual_approval || {};
+      var home = b.status === 'draft' ? 'Needs approval' : 'Approved';
+      async function moveBack() {
+        if (!window.confirm('Move "' + b.project_name + '" back to ' + home + '?')) return;
+        var nd = Object.assign({}, b.details || {}); delete nd.manual_approval;
+        var r = await db.from('bids').update({ details: nd }).eq('id', b.id);
+        if (r.error) { fail(r.error); return; }
+        S.msg = { kind: 'info', text: 'Moved back to ' + home + ': ' + b.project_name + '.' }; await loadAll();
+      }
+      return el('div', {}, [
+        el('div', { class: 'card' }, [
+          el('span', { class: 'pill wait', text: 'To be approved manually' }),
+          el('h2', { text: 'Why this bid is here' }),
+          el('div', { text: m.reason || 'No reason was written down.' }),
+          el('div', { class: 'sub', text: 'Moved here ' + when(m.at) + (m.by ? ' by ' + m.by : '') + '. It will not be sent through this app or PlanHub.' }),
+          el('div', { class: 'row' }, [el('button', { class: 'linkbtn', text: 'Move back to ' + home, onclick: moveBack })])
+        ]),
+        b.status === 'draft' ? approveCard(b) : sentCard(b)
+      ]);
+    }
     function paged(kind, items, card, emptyText) {
       if (!items.length) return el('div', { class: 'card empty', text: emptyText });
       var i = -1;
@@ -1234,11 +1259,12 @@
       var many = items.length > 1;
       return el('div', {}, [many ? bar() : null, card(items[i]), many ? bar() : null]);
     }
-    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Approved', sent.length], ['manual', 'Sent manually', manual.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
+    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Approved', sent.length], ['manual', 'Sent manually', manual.length], ['tomanual', 'To be approved manually', toManual.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
     var body;
     if (S.tab === 'approve') body = el('div', {}, [changesCard(), paged('approve', waiting, approveCard, 'Nothing is waiting for approval.')]);
     else if (S.tab === 'sent') body = paged('sent', sent, sentCard, 'No approved bids are waiting for an answer.');
     else if (S.tab === 'manual') body = paged('manual', manual, sentCard, 'No bids have been marked as sent manually.');
+    else if (S.tab === 'tomanual') body = paged('tomanual', toManual, manualApprovalCard, 'No bids are waiting to be approved manually.');
     else if (S.tab === 'results') body = viewResults();
     else if (S.tab === 'contractors') body = viewContractors();
     else if (S.tab === 'rules') body = viewRules();
