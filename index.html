@@ -1259,7 +1259,7 @@
       var many = items.length > 1;
       return el('div', {}, [many ? bar() : null, card(items[i]), many ? bar() : null]);
     }
-    var tabs = [['approve', 'Needs approval', waiting.length], ['sent', 'Approved', sent.length], ['manual', 'Sent manually', manual.length], ['tomanual', 'To be approved manually', toManual.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
+    var tabs = [['approve', 'Needs approval', waiting.length], ['tomanual', 'To be approved manually', toManual.length], ['sent', 'Approved', sent.length], ['manual', 'Sent manually', manual.length], ['results', 'Results', null], ['contractors', 'Contractors', null], ['rules', 'Rules', null], ['add', 'Add a bid', null]];
     var body;
     if (S.tab === 'approve') body = el('div', {}, [changesCard(), paged('approve', waiting, approveCard, 'Nothing is waiting for approval.')]);
     else if (S.tab === 'sent') body = paged('sent', sent, sentCard, 'No approved bids are waiting for an answer.');
